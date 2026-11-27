@@ -1,0 +1,83 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="container mt-5 text-center">
+    <div class="card p-4 mx-auto shadow-sm border-danger" style="max-width: 480px;">
+        <div class="mb-2 text-danger">
+            <i class="bi bi-shield-exclamation" style="font-size: 2.5rem;"></i>
+        </div>
+        <h3 class="text-danger fw-bold">Access Denied</h3>
+        <p class="text-muted mb-3">
+            You do not have permission to view this page.
+        </p>
+
+        <AuthorizeView>
+            <Authorized>
+                <div class="alert alert-warning py-2 small mb-3">
+                    For security reasons, you will be automatically signed out in
+                    <strong>@secondsRemaining</strong> second@(secondsRemaining == 1 ? "" : "s")...
+                </div>
+
+                <!-- Hidden form submitted automatically via JS when countdown reaches 0 -->
+                <form id="autoLogoutForm" method="post" action="/api/Auth/form-logout">
+                    <button type="submit" class="btn btn-danger btn-sm">
+                        Sign Out Now
+                    </button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a href="/login" class="btn btn-primary">Go to Sign In</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private int secondsRemaining = 10;
+    private System.Threading.Timer? _timer;
+    private bool _isAuthenticated = false;
+    private bool _logoutTriggered = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthStateTask != null)
+        {
+            var authState = await AuthStateTask;
+            _isAuthenticated = authState.User.Identity?.IsAuthenticated ?? false;
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && _isAuthenticated)
+        {
+            _timer = new System.Threading.Timer(async _ =>
+            {
+                if (secondsRemaining > 1)
+                {
+                    secondsRemaining--;
+                    await InvokeAsync(StateHasChanged);
+                }
+                else if (!_logoutTriggered)
+                {
+                    _logoutTriggered = true;
+                    secondsRemaining = 0;
+                    await InvokeAsync(async () =>
+                    {
+                        StateHasChanged();
+                        await JS.InvokeVoidAsync("eval", "document.getElementById('autoLogoutForm')?.submit()");
+                    });
+                }
+            }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+    }
+}

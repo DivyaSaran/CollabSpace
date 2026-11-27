@@ -15,12 +15,17 @@ namespace CollabSpace.Data
         public DbSet<Workspace> Workspaces => Set<Workspace>();
         public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
         public DbSet<WorkspaceInvite> WorkspaceInvites => Set<WorkspaceInvite>();
-         public DbSet<WorkspaceAccessRequest> WorkspaceAccessRequests => Set<WorkspaceAccessRequest>();
+        public DbSet<WorkspaceAccessRequest> WorkspaceAccessRequests => Set<WorkspaceAccessRequest>();
+
+        public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
         protected override void OnModelCreating(ModelBuilder builder)
         {
             // Note :::: CRITICAL: Always call base.OnModelCreating first.
             // This configures the primary keys, indexes, and relations for the Identity tables.
             base.OnModelCreating(builder);
+
+            builder.Entity<AuditLog>()
+                .HasIndex(a => a.Timestamp);
 
             builder.Entity<WorkspaceMember>()
                 .HasKey(wm => new { wm.WorkspaceId, wm.UserId });

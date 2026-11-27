@@ -1,0 +1,165 @@
+﻿@page "/audit-logs"
+@attribute [Authorize(Roles = "Admin")]
+@using CollabSpace.Models
+@using CollabSpace.Repositories
+@inject IAuditLogRepository AuditRepo
+
+<PageTitle>CollabSpace - Audit Logs</PageTitle>
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="fw-bold mb-0">System Audit Logs</h2>
+            <p class="text-muted small mb-0">Security and activity trail across authentication, workspaces, users, and roles.</p>
+        </div>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="LoadLogs">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        </button>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2">
+            <div class="row g-2 align-items-center">
+                <div class="col-md-3">
+                    <select class="form-select form-select-sm" value="@selectedCategory" @onchange="OnCategoryChanged">
+                        <option value="All">All Categories</option>
+                        <option value="Authentication">Authentication</option>
+                        <option value="Workspace">Workspace</option>
+                        <option value="UserManagement">User Management</option>
+                        <option value="RoleManagement">Role Management</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <input type="text" class="form-control form-control-sm"
+                           placeholder="Search by user email, action, or details..."
+                           @bind="searchTerm"
+                           @bind:event="oninput" />
+                </div>
+                <div class="col-md-3 d-flex gap-2">
+                    <button class="btn btn-primary btn-sm w-100" @onclick="ApplyFilters">Filter</button>
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="ResetFilters">Clear</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Logs Table -->
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover table-sm align-middle mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th style="width: 175px;">Timestamp (UTC)</th>
+                        <th>User</th>
+                        <th>Category</th>
+                        <th>Action</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (logs == null)
+                    {
+                        <tr><td colspan="5" class="p-3 text-muted"><em>Loading audit logs...</em></td></tr>
+                    }
+                    else if (!logs.Any())
+                    {
+                        <tr><td colspan="5" class="p-4 text-center text-muted">No audit log entries match your filters.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var log in logs)
+                        {
+                            <tr>
+                                <td class="small text-muted font-monospace">@log.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td class="fw-semibold small">@log.UserEmail</td>
+                                <td>
+                                    <span class="badge @GetCategoryBadge(log.Category)">@log.Category</span>
+                                </td>
+                                <td class="fw-semibold small">@log.Action</td>
+                                <td class="small text-secondary">@log.Details</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination Footer -->
+        <div class="card-footer d-flex justify-content-between align-items-center bg-white py-2">
+            <span class="text-muted small">
+                Showing @(totalCount == 0 ? 0 : ((currentPage - 1) * pageSize) + 1) to @(Math.Min(currentPage * pageSize, totalCount)) of @totalCount entries
+            </span>
+            <nav>
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                        <button class="page-link" @onclick="() => ChangePage(currentPage - 1)">Previous</button>
+                    </li>
+                    <li class="page-item disabled">
+                        <span class="page-link text-dark">Page @currentPage of @(totalPages == 0 ? 1 : totalPages)</span>
+                    </li>
+                    <li class="page-item @(currentPage >= totalPages ? "disabled" : "")">
+                        <button class="page-link" @onclick="() => ChangePage(currentPage + 1)">Next</button>
+                    </li>
+                </ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<AuditLog>? logs;
+    private string selectedCategory = "All";
+    private string searchTerm = string.Empty;
+    private int currentPage = 1;
+    private int pageSize = 15;
+    private int totalCount = 0;
+    private int totalPages = 0;
+
+    protected override async Task OnInitializedAsync() => await LoadLogs();
+
+    private async Task LoadLogs()
+    {
+        var (items, count) = await AuditRepo.GetPagedLogsAsync(currentPage, pageSize, selectedCategory, searchTerm);
+        logs = items.ToList();
+        totalCount = count;
+        totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+    }
+
+    private async Task OnCategoryChanged(ChangeEventArgs e)
+    {
+        selectedCategory = e.Value?.ToString() ?? "All";
+        currentPage = 1;
+        await LoadLogs();
+    }
+
+    private async Task ApplyFilters()
+    {
+        currentPage = 1;
+        await LoadLogs();
+    }
+
+    private async Task ResetFilters()
+    {
+        selectedCategory = "All";
+        searchTerm = string.Empty;
+        currentPage = 1;
+        await LoadLogs();
+    }
+
+    private async Task ChangePage(int newPage)
+    {
+        if (newPage < 1 || newPage > totalPages) return;
+        currentPage = newPage;
+        await LoadLogs();
+    }
+
+    private string GetCategoryBadge(string category) => category switch
+    {
+        "Authentication" => "bg-warning text-dark",
+        "Workspace" => "bg-info text-dark",
+        "UserManagement" => "bg-primary",
+        "RoleManagement" => "bg-dark",
+        _ => "bg-secondary"
+    };
+}

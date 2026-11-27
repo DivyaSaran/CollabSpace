@@ -266,8 +266,12 @@ namespace CollabSpace.Repositories
 
             // We can also allow global admins to approve (Requirement 2)
             var reviewerUser = await _context.Users.FindAsync(reviewerUserId);
-            var isGlobalAdmin = reviewerUser != null && await _context.UserRoles
-                .AnyAsync(ur => ur.UserId == reviewerUserId); // Checked against identity roles
+            var isGlobalAdmin = await (
+                from ur in _context.UserRoles
+                join r in _context.Roles on ur.RoleId equals r.Id
+                where ur.UserId == reviewerUserId && r.Name == "Admin"
+                select ur
+                ).AnyAsync();
 
             if (!isWorkspaceManager && !isGlobalAdmin)
             {

@@ -1,10 +1,12 @@
-﻿using CollabSpace.DTOs;
+﻿using System.Security.Claims;
+using System.Text;
+using CollabSpace.DTOs;
 using CollabSpace.Models;
+using CollabSpace.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
-using System.Text;
 
 namespace CollabSpace.Controllers
 {
@@ -16,15 +18,20 @@ namespace CollabSpace.Controllers
         private readonly UserManager<User> _userManager;
         private readonly SignInManager<User> _signInManager;
         private readonly RoleManager<IdentityRole> _roleManager;
+        private readonly IAuditLogRepository _auditRepo;
+
+        private const string LockoutMessage = "Account Locked. Please try login after 5 mins.";
 
         public AuthController(
             UserManager<User> userManager,
             SignInManager<User> signInManager,
-            RoleManager<IdentityRole> roleManager)
+            RoleManager<IdentityRole> roleManager,
+            IAuditLogRepository auditRepo)
         {
             _userManager = userManager;
             _signInManager = signInManager;
             _roleManager = roleManager;
+            _auditRepo = auditRepo;
         }
 
         // POST: /api/Auth/register
@@ -43,7 +50,6 @@ namespace CollabSpace.Controllers
                 Name = request.Name
             };
 
-            // 1. Create the user with Identity password hashing and policies
             var result = await _userManager.CreateAsync(user, request.Password);
 
             if (!result.Succeeded)
@@ -52,7 +58,6 @@ namespace CollabSpace.Controllers
                 return BadRequest(new { message = errors });
             }
 
-            // 2. Ensure default roles exist ("Admin" and "Member")
             if (!await _roleManager.RoleExistsAsync("Admin"))
             {
                 await _roleManager.CreateAsync(new IdentityRole("Admin"));
@@ -62,12 +67,18 @@ namespace CollabSpace.Controllers
                 await _roleManager.CreateAsync(new IdentityRole("Member"));
             }
 
-            // 3. Assign role (default to "Member" if not specified)
             var roleToAssign = string.Equals(request.Role, "Admin", StringComparison.OrdinalIgnoreCase)
                 ? "Admin"
                 : "Member";
 
             await _userManager.AddToRoleAsync(user, roleToAssign);
+
+            await _auditRepo.LogAsync(
+                user.Id,
+                user.Email ?? user.UserName ?? "Unknown",
+                "User Registered",
+                "Authentication",
+                $"New account registered with role '{roleToAssign}'.");
 
             return Ok(new { message = $"User registered successfully as {roleToAssign}." });
         }
@@ -79,10 +90,10 @@ namespace CollabSpace.Controllers
             var user = await _userManager.FindByEmailAsync(request.Email);
             if (user == null)
             {
+                await _auditRepo.LogAsync(null, request.Email, "Failed Login", "Authentication", "Login attempted for non-existent email.");
                 return Unauthorized(new { message = "Invalid email or password." });
             }
 
-            // Validates password, checks lockout counter, and issues the auth cookie
             var result = await _signInManager.PasswordSignInAsync(
                 user.UserName!,
                 request.Password,
@@ -91,13 +102,17 @@ namespace CollabSpace.Controllers
 
             if (result.IsLockedOut)
             {
-                return StatusCode(StatusCodes.Status423Locked, new { message = "Account is locked due to too many failed attempts. Try again in 10 minutes." });
+                await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "Account Locked", "Authentication", "Account locked out for 5 minutes due to repeated failed attempts.");
+                return StatusCode(StatusCodes.Status423Locked, new { message = LockoutMessage });
             }
 
             if (!result.Succeeded)
             {
+                await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "Failed Login", "Authentication", "Invalid password entered.");
                 return Unauthorized(new { message = "Invalid email or password." });
             }
+
+            await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "User Login", "Authentication", "Signed in via API.");
 
             var roles = await _userManager.GetRolesAsync(user);
 
@@ -118,7 +133,8 @@ namespace CollabSpace.Controllers
             var user = await _userManager.FindByEmailAsync(request.Email);
             if (user == null)
             {
-                return Redirect("/login?error=Invalid%20credentials.");
+                await _auditRepo.LogAsync(null, request.Email, "Failed Login", "Authentication", "Login attempted for non-existent email.");
+                return Redirect("/login?error=" + Uri.EscapeDataString("Invalid credentials."));
             }
 
             var result = await _signInManager.PasswordSignInAsync(
@@ -129,24 +145,55 @@ namespace CollabSpace.Controllers
 
             if (result.IsLockedOut)
             {
-                return Redirect("/login?error=Account%20locked.%20Try%20again%20later.");
+                await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "Account Locked", "Authentication", "Account locked out for 5 minutes due to repeated failed attempts.");
+                return Redirect("/login?error=" + Uri.EscapeDataString(LockoutMessage));
             }
 
             if (!result.Succeeded)
             {
-                return Redirect("/login?error=Invalid%20credentials.");
+                await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "Failed Login", "Authentication", "Invalid password entered.");
+                return Redirect("/login?error=" + Uri.EscapeDataString("Invalid credentials."));
             }
 
-            // Redirect to workspaces page with the cookie attached to browser headers!
+            await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "User Login", "Authentication", "Signed in via web login form.");
+
+            // Redirect to workspaces page with the cookie attached to browser headers
             return Redirect("/workspaces");
         }
 
-        // POST: /api/Auth/logout
+        // POST: /api/Auth/logout (API)
         [HttpPost("logout")]
         public async Task<IActionResult> Logout()
         {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var email = User.FindFirstValue(ClaimTypes.Email) ?? User.Identity?.Name ?? "Unknown";
+
             await _signInManager.SignOutAsync();
+
+            if (!string.IsNullOrEmpty(userId))
+            {
+                await _auditRepo.LogAsync(userId, email, "User Logout", "Authentication", "User signed out.");
+            }
+
             return Ok(new { message = "Logged out successfully." });
+        }
+
+        // POST: /api/Auth/form-logout (Browser Form Submit - clears AuthCookie properly)
+        [HttpPost("form-logout")]
+        public async Task<IActionResult> FormLogout()
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var email = User.FindFirstValue(ClaimTypes.Email) ?? User.Identity?.Name ?? "Unknown";
+
+            await _signInManager.SignOutAsync();
+            Response.Cookies.Delete("CollabSpace.AuthCookie");
+
+            if (!string.IsNullOrEmpty(userId))
+            {
+                await _auditRepo.LogAsync(userId, email, "User Logout", "Authentication", "User signed out via navigation menu.");
+            }
+
+            return Redirect("/login");
         }
 
         [HttpPost("forgot-password")]
@@ -159,18 +206,15 @@ namespace CollabSpace.Controllers
             var user = await _userManager.FindByEmailAsync(model.Email.Trim());
             if (user == null)
             {
-                // Security best practice: do not reveal whether the email exists
                 return Ok(new { Message = "If an account with that email exists, a password reset link has been generated." });
             }
 
-            // Generate cryptographic Identity reset token and Base64Url-encode it for safe URL transport
             var rawToken = await _userManager.GeneratePasswordResetTokenAsync(user);
             var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(rawToken));
-
-            // Build the reset URL pointing to your Blazor page
             var resetUrl = $"{Request.Scheme}://{Request.Host}/reset-password?email={Uri.EscapeDataString(user.Email!)}&token={encodedToken}";
 
-            // In production, send `resetUrl` via IEmailSender. For local dev/testing, return it in the response:
+            await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "Password Reset Requested", "Authentication", "Generated password reset link.");
+
             return Ok(new
             {
                 Message = "Password reset link generated.",
@@ -199,8 +243,8 @@ namespace CollabSpace.Controllers
                 var result = await _userManager.ResetPasswordAsync(user, rawToken, model.NewPassword);
                 if (result.Succeeded)
                 {
-                    // Optional: Clear any existing lockout count after a successful password reset
                     await _userManager.ResetAccessFailedCountAsync(user);
+                    await _auditRepo.LogAsync(user.Id, user.Email ?? "Unknown", "Password Reset Completed", "Authentication", "User reset password and cleared any active lockout.");
                     return Ok(new { Message = "Your password has been reset successfully. You can now sign in." });
                 }
 
@@ -212,13 +256,8 @@ namespace CollabSpace.Controllers
                 return BadRequest(new { Message = "Invalid or expired reset token." });
             }
         }
-
     }
 
-
-
-
-    // Data Transfer Objects (DTOs)
     public class RegisterRequest
     {
         public string UserName { get; set; } = string.Empty;

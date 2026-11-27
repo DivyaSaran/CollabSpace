@@ -53,8 +53,9 @@ builder.Services.AddIdentity<User, IdentityRole>(options =>
     options.User.RequireUniqueEmail = true;
 
     // Brute-force account lockout protection
-    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
     options.Lockout.MaxFailedAccessAttempts = 5;
+    options.Lockout.AllowedForNewUsers = true;
 })
 .AddEntityFrameworkStores<ApplicationDbContext>()
 .AddDefaultTokenProviders();
@@ -68,7 +69,7 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.ExpireTimeSpan = TimeSpan.FromMinutes(3); // Cookie expires after 60 mins (temporarily 3 mins)
     options.SlidingExpiration = true;                  // Resets timer if user is active
     options.LoginPath = "/login";
-    options.LogoutPath = "/api/auth/logout";
+    options.LogoutPath = "/api/Auth/form-logout";
     options.AccessDeniedPath = "/access-denied";
 });
 
@@ -84,8 +85,15 @@ builder.Services.AddAuthorization(options =>
               .RequireClaim("DisplayName"));
 });
 
+builder.Services.AddScoped(serv => new HttpClient
+{
+    BaseAddress = new Uri(builder.Configuration["AppBaseUrl"] ?? "https://localhost:7121/")
+});
+
 //  Blazor authentication state cascaded to all components
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddTransient<IEmailService, SmtpEmailService>();
+builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 
 var app = builder.Build();
 

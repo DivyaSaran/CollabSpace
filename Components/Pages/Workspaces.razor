@@ -7,6 +7,7 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IWorkspaceRepository WorkspaceRepo
 @inject CollabSpace.Services.IGitRepositoryService GitService
+@inject IAuditLogRepository AuditRepo
 
 <PageTitle>CollabSpace - Workspaces</PageTitle>
 
@@ -594,6 +595,7 @@
     private string inviteEmail = string.Empty;
 
     private string? currentUserId;
+    private string currentUserEmail = "Unknown";
     private bool isGlobalAdmin = false;
     private string? statusMessage;
     private string? errorMessage;
@@ -617,6 +619,7 @@
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
         currentUserId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        currentUserEmail = user.FindFirstValue(ClaimTypes.Email) ?? user.Identity?.Name ?? "Unknown";
         isGlobalAdmin = user.IsInRole("Admin");
 
         if (!string.IsNullOrEmpty(currentUserId))
@@ -708,7 +711,7 @@
             };
 
             var created = await WorkspaceRepo.CreateWorkspaceAsync(createDto, currentUserId);
-
+            await RecordAuditAsync("Create Workspace", $"Created workspace '{created.Name}' (ID: {created.Id}).");
             statusMessage = "Workspace created successfully! You are the manager of this workspace.";
             showCreateModal = false;
             newWsName = string.Empty;
@@ -747,6 +750,7 @@
                 statusMessage = msg;
                 showInviteModal = false;
                 inviteEmail = string.Empty;
+                await RecordAuditAsync("Send Invite", $"Invited '{inviteEmail.Trim()}' to workspace '{selectedWorkspace.Name}'.");
             }
             else
             {
@@ -773,6 +777,8 @@
             {
                 statusMessage = msg;
                 await LoadData();
+                var decision = accept ? "Accepted" : "Declined";
+                await RecordAuditAsync($"Invite {decision}", $"{decision} invitation (ID: {inviteId}).");
             }
             else
             {
@@ -799,6 +805,7 @@
             {
                 statusMessage = msg;
                 await LoadData();
+                await RecordAuditAsync("Request Access", $"Requested access to workspace ID {workspaceId}.");
             }
             else
             {
@@ -825,6 +832,8 @@
             {
                 statusMessage = msg;
                 await SelectWorkspace(selectedWorkspace);
+                var outcome = approve ? "Approved" : "Rejected";
+                await RecordAuditAsync($"Access Request {outcome}", $"{outcome} access request (ID: {requestId}) for workspace '{selectedWorkspace.Name}'.");
             }
             else
             {
@@ -857,7 +866,9 @@
             if (removed)
             {
                 statusMessage = "Member removed successfully.";
+                await RecordAuditAsync("Remove Member", $"Removed user '{targetUserId}' from workspace '{selectedWorkspace.Name}'.");
                 await SelectWorkspace(selectedWorkspace);
+                
             }
             else
             {
@@ -974,4 +985,17 @@
         var parentPath = lastSlash > 0 ? currentGitPath.Substring(0, lastSlash) : "";
         await LoadRepoFiles(parentPath);
     }
+
+    private async Task RecordAuditAsync(string action, string details)
+    {
+        try
+        {
+            await AuditRepo.LogAsync(currentUserId, currentUserEmail, action, "Workspace", details);
+        }
+        catch
+        {
+            // Prevent audit log failures from disrupting user workflows
+        }
+    }
+
 }

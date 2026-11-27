@@ -2,8 +2,11 @@
 @attribute [Authorize(Roles = "Admin")]
 @using CollabSpace.DTOs
 @using CollabSpace.Repositories
+@using System.Security.Claims
 @using Microsoft.AspNetCore.Authorization
 @inject IUserRepository UserRepo
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IAuditLogRepository AuditRepo
 
 <PageTitle>CollabSpace Users</PageTitle>
 
@@ -173,9 +176,14 @@
     private int pageSize = 5;
     private int totalCount = 0;
     private int totalPages = 0;
+    private string? adminUserId;
+    private string adminEmail = "Unknown";
 
     protected override async Task OnInitializedAsync()
     {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        adminUserId = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        adminEmail = authState.User.FindFirstValue(ClaimTypes.Email) ?? authState.User.Identity?.Name ?? "Unknown";
         await LoadAllUsers();
     }
 
@@ -242,6 +250,7 @@
                 if (result.Succeeded)
                 {
                     statusMessage = "User updated successfully!";
+                    await RecordAuditAsync("Update User", $"Updated user '{userForm.Email}' (ID: {userForm.Id}).");
                 }
                 else
                 {
@@ -284,6 +293,7 @@
             {
                 statusMessage = "User deleted successfully!";
                 await LoadAllUsers();
+                await RecordAuditAsync("Delete User", $"Deleted user with ID '{id}'.");
             }
             else
             {
@@ -294,5 +304,14 @@
         {
             errorMessage = $"Failed to delete user: {ex.Message}";
         }
+    }
+
+    private async Task RecordAuditAsync(string action, string details)
+    {
+        try
+        {
+            await AuditRepo.LogAsync(adminUserId, adminEmail, action, "UserManagement", details);
+        }
+        catch { }
     }
 }

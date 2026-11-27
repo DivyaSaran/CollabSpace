@@ -3,6 +3,10 @@
 @using CollabSpace.DTOs
 @using CollabSpace.Repositories
 @inject IRoleRepository RoleRepo
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IAuditLogRepository AuditRepo
 
 <PageTitle>CollabSpace - Role Management</PageTitle>
 
@@ -197,11 +201,17 @@
     private UserRoleAssignmentDto? editingUser;
     private HashSet<string> selectedRolesForEdit = new();
 
+    private string? adminUserId;
+    private string adminEmail = "Unknown";
+
     private string? statusMessage;
     private string? errorMessage;
 
     protected override async Task OnInitializedAsync()
     {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        adminUserId = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        adminEmail = authState.User.FindFirstValue(ClaimTypes.Email) ?? authState.User.Identity?.Name ?? "Unknown";
         await LoadData();
     }
 
@@ -235,6 +245,7 @@
             showCreateModal = false;
             newRoleName = string.Empty;
             await LoadData();
+            await RecordAuditAsync("Create Role", $"Created new role '{newRoleName.Trim()}'.");
         }
         else
         {
@@ -252,6 +263,7 @@
         {
             statusMessage = msg;
             await LoadData();
+            await RecordAuditAsync("Delete Role", $"Deleted role '{roleName}'.");
         }
         else
         {
@@ -299,10 +311,21 @@
             statusMessage = msg;
             CloseEditModal();
             await LoadData();
+            var rolesSummary = string.Join(", ", selectedRolesForEdit);
+            await RecordAuditAsync("Assign Roles", $"Updated roles for '{editingUser.Email}' to [{rolesSummary}].");
         }
         else
         {
             errorMessage = msg;
         }
+    }
+
+    private async Task RecordAuditAsync(string action, string details)
+    {
+        try
+        {
+            await AuditRepo.LogAsync(adminUserId, adminEmail, action, "RoleManagement", details);
+        }
+        catch { }
     }
 }

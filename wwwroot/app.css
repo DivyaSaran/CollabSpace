@@ -58,3 +58,12 @@ h1:focus {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+/* Hide Edge's built-in reveal icon so only our custom eye icon shows */
+.password-input-clean::-ms-reveal,
+.password-input-clean::-ms-clear {
+    display: none;
+}
+
+.position-relative > .btn-link:focus {
+    box-shadow: none;
+}
