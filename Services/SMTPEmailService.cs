@@ -18,15 +18,16 @@ namespace CollabSpace.Services
             var port = int.Parse(_config["EmailSettings:Port"] ?? "587");
             var senderName = _config["EmailSettings:SenderName"] ?? "CollabSpace";
             var senderEmail = _config["EmailSettings:SenderEmail"]!;
+            var smtpUsername = _config["EmailSettings:SmtpUsername"] ?? senderEmail;
             var password = _config["EmailSettings:Password"]!;
 
             using var client = new SmtpClient(smtpServer, port)
             {
-                Credentials = new NetworkCredential(senderEmail, password),
+                Credentials = new NetworkCredential(smtpUsername, password),
                 EnableSsl = true
             };
 
-            var mailMessage = new MailMessage
+            using var mailMessage = new MailMessage
             {
                 From = new MailAddress(senderEmail, senderName),
                 Subject = subject,

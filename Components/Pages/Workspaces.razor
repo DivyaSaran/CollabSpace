@@ -54,7 +54,7 @@
                         <li class="list-group-item d-flex justify-content-between align-items-center py-3">
                             <div>
                                 <h6 class="mb-1 fw-bold">@invite.WorkspaceName</h6>
-                                <p class="mb-0 text-muted small">Invited by: <strong>@invite.SenderName</strong> &bull; Received: @invite.SentAt.ToShortDateString()</p>
+                                <p class="mb-0 text-muted small">Invited by: <strong>@invite.SenderName</strong> • Received: @invite.SentAt.ToShortDateString()</p>
                             </div>
                             <div>
                                 <button class="btn btn-sm btn-success me-2" @onclick="() => RespondToInvite(invite.Id, true)">
@@ -73,8 +73,8 @@
 
     <!-- Main Workspace Layout -->
     <div class="row">
-        <!-- Left Column: Workspaces List -->
-        <div class="col-md-5 mb-3">
+        <!-- Left Column: Full width until a workspace is selected -->
+        <div class="@(selectedWorkspace == null ? "col-12" : "col-md-5") mb-3">
             <div class="card shadow-sm h-100">
                 <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
                     <span class="fw-semibold">Workspaces</span>
@@ -119,27 +119,21 @@
             </div>
         </div>
 
-        <!-- Right Column: Selected Workspace Details -->
-        <div class="col-md-7 mb-3">
-            @if (selectedWorkspace == null)
-            {
-                <div class="card shadow-sm h-100 d-flex align-items-center justify-content-center p-5 text-muted">
-                    <p class="mb-0">Select a workspace from the left to view details and members.</p>
-                </div>
-            }
-            else
-            {
-                var isManagerOrAdmin = selectedWorkspace.CurrentUserRole == "WorkspaceManager" || isGlobalAdmin;
-                var isNonMember = selectedWorkspace.CurrentUserRole == "None";
+        <!-- Right Column: Visible ONLY when a workspace is selected -->
+        @if (selectedWorkspace != null)
+        {
+            var isManagerOrAdmin = selectedWorkspace.CurrentUserRole == "WorkspaceManager" || isGlobalAdmin;
+            var isNonMember = selectedWorkspace.CurrentUserRole == "None";
 
+            <div class="col-md-7 mb-3">
                 <div class="card shadow-sm" style="max-height: 80vh; display: flex; flex-direction: column;">
-                    <!-- Fixed Card Header -->
+                    <!-- Fixed Card Header with Action Button + Close (×) Button -->
                     <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center py-2 flex-shrink-0">
                         <div>
                             <h6 class="mb-0 fw-bold">@selectedWorkspace.Name</h6>
                             <small class="text-white-50">Created: @selectedWorkspace.CreatedAt.ToShortDateString()</small>
                         </div>
-                        <div>
+                        <div class="d-flex align-items-center gap-2">
                             @if (isManagerOrAdmin)
                             {
                                 <button class="btn btn-sm btn-warning text-dark fw-semibold" @onclick="() => showInviteModal = true">
@@ -152,6 +146,13 @@
                                     <i class="bi bi-door-open-fill me-1"></i> Request Access
                                 </button>
                             }
+
+                            <button type="button"
+                                    class="btn-close btn-close-white ms-2"
+                                    title="Close workspace details"
+                                    aria-label="Close"
+                                    @onclick="CloseWorkspacePanel">
+                            </button>
                         </div>
                     </div>
 
@@ -160,19 +161,19 @@
                         <!-- Navigation Tabs -->
                         <ul class="nav nav-tabs mb-3">
                             <li class="nav-item">
-                                <button class="nav-link @(activeTab == "members" ? "active" : "")" 
+                                <button class="nav-link @(activeTab == "members" ? "active" : "")"
                                         @onclick='() => activeTab = "members"'>
                                     <i class="bi bi-people-fill me-1"></i> Members
                                 </button>
                             </li>
                             <li class="nav-item">
-                                <button class="nav-link @(activeTab == "files" ? "active" : "")" 
+                                <button class="nav-link @(activeTab == "files" ? "active" : "")"
                                         @onclick='() => SwitchToFilesTab("files")'>
                                     <i class="bi bi-folder-fill me-1"></i> Repository Files
                                 </button>
                             </li>
                             <li class="nav-item">
-                                <button class="nav-link @(activeTab == "inbuilt" ? "active" : "")" 
+                                <button class="nav-link @(activeTab == "inbuilt" ? "active" : "")"
                                         @onclick='() => SwitchToFilesTab("inbuilt")'>
                                     <i class="bi bi-code-slash me-1"></i> Inbuilt Repository
                                 </button>
@@ -512,7 +513,7 @@
                                             </div>
                                         </div>
                                         <div class="card-body p-0" style="max-height: 380px; overflow-x: auto; overflow-y: auto;">
-                                            <pre class="m-0 p-3 bg-light text-dark font-monospace" 
+                                            <pre class="m-0 p-3 bg-light text-dark font-monospace"
                                                  style="font-size: 0.85rem; line-height: 1.5; white-space: pre; margin: 0; display: block; width: max-content; min-width: 100%;">
 <code>@selectedFileContent</code>
                                             </pre>
@@ -523,8 +524,8 @@
                         }
                     </div>
                 </div>
-            }
-        </div>
+            </div>
+        }
     </div>
 </div>
 
@@ -648,6 +649,7 @@
             var invites = await WorkspaceRepo.GetUserPendingInvitesAsync(currentUserId);
             myInvites = invites.ToList();
 
+            // Refresh currently selected workspace if one is already open; otherwise keep right panel hidden
             if (selectedWorkspace != null)
             {
                 var refreshed = workspaces.FirstOrDefault(w => w.Id == selectedWorkspace.Id);
@@ -657,12 +659,8 @@
                 }
                 else
                 {
-                    selectedWorkspace = null;
+                    CloseWorkspacePanel();
                 }
-            }
-            else if (workspaces.Any())
-            {
-                await SelectWorkspace(workspaces.First());
             }
         }
         catch (Exception ex)
@@ -673,7 +671,18 @@
 
     private async Task SelectWorkspace(WorkspaceDto ws)
     {
+        var isSwitchingWorkspace = selectedWorkspace?.Id != ws.Id;
         selectedWorkspace = ws;
+
+        if (isSwitchingWorkspace)
+        {
+            activeTab = "members";
+            gitFiles = null;
+            gitError = null;
+            currentGitPath = string.Empty;
+            CloseFileViewer();
+        }
+
         try
         {
             var members = await WorkspaceRepo.GetMembersAsync(ws.Id);
@@ -693,6 +702,18 @@
         {
             errorMessage = $"Error loading workspace details: {ex.Message}";
         }
+    }
+
+    private void CloseWorkspacePanel()
+    {
+        selectedWorkspace = null;
+        workspaceMembers = null;
+        pendingAccessRequests = null;
+        activeTab = "members";
+        gitFiles = null;
+        gitError = null;
+        currentGitPath = string.Empty;
+        CloseFileViewer();
     }
 
     private async Task CreateWorkspace()
@@ -868,7 +889,6 @@
                 statusMessage = "Member removed successfully.";
                 await RecordAuditAsync("Remove Member", $"Removed user '{targetUserId}' from workspace '{selectedWorkspace.Name}'.");
                 await SelectWorkspace(selectedWorkspace);
-                
             }
             else
             {
@@ -948,9 +968,9 @@
         try
         {
             var (succeeded, items, error) = await GitService.GetRepositoryContentsAsync(
-                repoOwner.Trim(), 
-                repoName.Trim(), 
-                path, 
+                repoOwner.Trim(),
+                repoName.Trim(),
+                path,
                 string.IsNullOrWhiteSpace(repoBranch) ? "main" : repoBranch.Trim());
 
             if (succeeded)
@@ -997,5 +1017,4 @@
             // Prevent audit log failures from disrupting user workflows
         }
     }
-
 }

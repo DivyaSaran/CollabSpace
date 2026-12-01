@@ -67,3 +67,169 @@ h1:focus {
 .position-relative > .btn-link:focus {
     box-shadow: none;
 }
+
+/* =========================================================
+   COLLABSPACE UNIFIED NAVY-TO-PURPLE THEME & TYPOGRAPHY
+   ========================================================= */
+html, body {
+    font-size: 16.5px !important;
+    letter-spacing: 0.045em;
+    line-height: 1.6;
+    font-family: 'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #ffffff;
+}
+
+/* Uniform Page Canvas */
+.main, main, .content {
+    background: linear-gradient(180deg, #0b1e59 0%, #24124d 50%, #3b0a45 100%) !important;
+    color: #ffffff !important;
+    min-height: 100vh;
+}
+
+    /* Headings & Paragraphs across all pages */
+    main h1, main h2, main h3, main h4, main h5, main h6,
+    main p, main label, main span, main div, main li {
+        color: #ffffff;
+        letter-spacing: 0.045em;
+    }
+
+    main .text-muted, main .text-black-50, main .text-dark {
+        color: rgba(255, 255, 255, 0.78) !important;
+    }
+
+    /* Translucent Lighter Purple Cards & Panels */
+    main .card {
+        background-color: rgba(164, 122, 214, 0.22) !important;
+        border: 1px solid rgba(210, 180, 245, 0.35) !important;
+        color: #ffffff !important;
+        border-radius: 12px;
+        backdrop-filter: blur(6px);
+    }
+
+    main .card-header {
+        background-color: rgba(186, 148, 232, 0.32) !important;
+        border-bottom: 1px solid rgba(210, 180, 245, 0.35) !important;
+        color: #ffffff !important;
+        font-weight: 600;
+    }
+
+    /* List Groups (Workspaces list, Invites, Directory Explorer) */
+    main .list-group-item {
+        background-color: rgba(145, 104, 196, 0.20) !important;
+        border-color: rgba(210, 180, 245, 0.28) !important;
+        color: #ffffff !important;
+        transition: background-color 0.2s ease;
+    }
+
+    main .list-group-item-action:hover {
+        background-color: rgba(186, 148, 232, 0.35) !important;
+        color: #ffffff !important;
+    }
+
+    main .list-group-item.active {
+        background-color: rgba(196, 158, 245, 0.48) !important;
+        border-color: rgba(240, 225, 255, 0.75) !important;
+        color: #ffffff !important;
+    }
+
+    /* Tables across Users, Workspaces, Roles, Audit Logs, Analytics */
+    main .table {
+        color: #ffffff !important;
+        --bs-table-bg: transparent;
+        --bs-table-color: #ffffff;
+        --bs-table-hover-bg: rgba(204, 172, 242, 0.22);
+        --bs-table-hover-color: #ffffff;
+    }
+
+        main .table thead th,
+        main .table-light {
+            background-color: rgba(188, 152, 234, 0.34) !important;
+            color: #ffffff !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.3) !important;
+        }
+
+        main .table tbody td {
+            color: #ffffff !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.16) !important;
+        }
+
+    /* Tabs & Breadcrumbs */
+    main .nav-tabs {
+        border-bottom-color: rgba(210, 180, 245, 0.35);
+    }
+
+        main .nav-tabs .nav-link {
+            color: rgba(255, 255, 255, 0.8) !important;
+            letter-spacing: 0.045em;
+        }
+
+            main .nav-tabs .nav-link.active {
+                background-color: rgba(186, 148, 232, 0.4) !important;
+                border-color: rgba(235, 215, 255, 0.65) !important;
+                color: #ffffff !important;
+            }
+
+    main .breadcrumb {
+        background-color: rgba(145, 104, 196, 0.25) !important;
+    }
+
+    /* Inputs, Selects & Textareas */
+    main .form-control,
+    main .form-select {
+        background-color: rgba(255, 255, 255, 0.14) !important;
+        border: 1px solid rgba(220, 195, 250, 0.45) !important;
+        color: #ffffff !important;
+        font-size: 1rem;
+        letter-spacing: 0.04em;
+    }
+
+        main .form-control::placeholder {
+            color: rgba(255, 255, 255, 0.65) !important;
+        }
+
+        main .form-control:focus,
+        main .form-select:focus {
+            background-color: rgba(255, 255, 255, 0.2) !important;
+            border-color: #d8b4fe !important;
+            box-shadow: 0 0 0 0.2rem rgba(216, 180, 254, 0.25) !important;
+            color: #ffffff !important;
+        }
+
+        main .form-select option {
+            background-color: #24124d;
+            color: #ffffff;
+        }
+
+    /* Modals */
+    main .modal-content {
+        background: linear-gradient(180deg, #132568 0%, #3b0a45 100%) !important;
+        border: 1px solid rgba(220, 195, 250, 0.45) !important;
+        color: #ffffff !important;
+    }
+
+    main .modal-header,
+    main .modal-footer {
+        border-color: rgba(255, 255, 255, 0.2) !important;
+    }
+
+    main .btn-close {
+        filter: invert(1) grayscale(100%) brightness(200%);
+    }
+
+    /* Code Viewer Block */
+    main pre.bg-light {
+        background-color: rgba(18, 12, 46, 0.85) !important;
+        color: #f3e8ff !important;
+    }
+
+/* Top Navbar Bar (if present in MainLayout) */
+.top-row {
+    background: linear-gradient(90deg, #0b1e59 0%, #24124d 100%) !important;
+    border-bottom: 1px solid rgba(210, 180, 245, 0.28) !important;
+    color: #ffffff !important;
+}
+
+    .top-row a, .top-row span, .top-row div {
+        color: #ffffff !important;
+        letter-spacing: 0.045em;
+    }

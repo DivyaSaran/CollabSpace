@@ -1,7 +1,159 @@
 ﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
+@inject NavigationManager NavManager
 
-<PageTitle>Home</PageTitle>
+<PageTitle>CollabSpace - Home</PageTitle>
 
-<h1>Hello Team!</h1>
+<style>
+    .home-container {
+        padding: 2.5rem 2rem;
+        color: #ffffff;
+        letter-spacing: 0.05em;
+    }
 
-Welcome to CollabSpace.
+    .welcome-hero {
+        background-color: rgba(164, 122, 214, 0.24);
+        border: 1px solid rgba(210, 180, 245, 0.38);
+        border-radius: 16px;
+        padding: 3.5rem 2.5rem;
+        max-width: 780px;
+        margin: 3rem auto;
+        text-align: center;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .dashboard-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 1.75rem;
+        margin-top: 2rem;
+    }
+
+    .nav-square {
+        background-color: rgba(164, 122, 214, 0.26);
+        border: 1px solid rgba(215, 185, 250, 0.42);
+        border-radius: 16px;
+        aspect-ratio: 1 / 1;
+        min-height: 220px;
+        padding: 1.75rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        color: #ffffff;
+        cursor: pointer;
+        transition: transform 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+    }
+
+        .nav-square:hover {
+            background-color: rgba(190, 152, 238, 0.42);
+            border-color: rgba(240, 225, 255, 0.8);
+            transform: translateY(-5px);
+            box-shadow: 0 14px 30px rgba(0, 0, 0, 0.32);
+        }
+
+        .nav-square i {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            color: #e9d5ff;
+        }
+
+    .nav-square-title {
+        font-size: 1.35rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+    }
+
+    .nav-square-restricted {
+        background-color: rgba(164, 122, 214, 0.12);
+        border: 1px solid rgba(215, 185, 250, 0.2);
+        color: rgba(255, 255, 255, 0.4);
+    }
+
+        .nav-square-restricted i {
+            color: rgba(233, 213, 255, 0.35);
+        }
+
+        .nav-square-restricted:hover {
+            background-color: rgba(164, 122, 214, 0.18);
+            border-color: rgba(215, 185, 250, 0.32);
+            transform: translateY(-2px);
+        }
+</style>
+
+<div class="home-container">
+    <AuthorizeView>
+        <NotAuthorized>
+            <div class="welcome-hero">
+                <i class="bi bi-stars display-4 d-block mb-3" style="color: #e9d5ff;"></i>
+                <h1 class="fw-bold mb-3">Hello User! Welcome to CollabSpace.</h1>
+                <p class="fs-5 mb-4" style="color: rgba(255, 255, 255, 0.88);">
+                    Please Register/Login to explore CollabSpace.
+                </p>
+                <div class="d-flex justify-content-center gap-3 flex-wrap">
+                    <a href="/login" class="btn btn-light btn-lg fw-semibold px-4 text-dark">
+                        <i class="bi bi-box-arrow-in-right me-2"></i> Login
+                    </a>
+                    <a href="/login?mode=register" class="btn btn-outline-light btn-lg fw-semibold px-4">
+                        <i class="bi bi-person-plus-fill me-2"></i> Register
+                    </a>
+                </div>
+            </div>
+        </NotAuthorized>
+
+        <Authorized>
+            <div class="mb-4">
+                <h2 class="fw-bold mb-1">Welcome to CollabSpace</h2>
+                <p class="mb-0" style="color: rgba(255, 255, 255, 0.82);">
+                    Select a module below to view and manage details.
+                </p>
+            </div>
+
+            <div class="dashboard-grid">
+                <!-- Users: Admin only (matches NavMenu) -->
+                <AuthorizeView Roles="Admin" Context="usersAdminContext">
+                    <div class="nav-square" @onclick='() => NavManager.NavigateTo("/users")'>
+                        <i class="bi bi-people-fill"></i>
+                        <div class="nav-square-title">Users</div>
+                    </div>
+                </AuthorizeView>
+
+                <!-- Workspaces: All authenticated users -->
+                <div class="nav-square" @onclick='() => NavManager.NavigateTo("/workspaces")'>
+                    <i class="bi bi-kanban-fill"></i>
+                    <div class="nav-square-title">Workspaces</div>
+                </div>
+
+                <!-- Analytics: All authenticated users -->
+                <div class="nav-square" @onclick='() => NavManager.NavigateTo("/analytics")'>
+                    <i class="bi bi-bar-chart-line-fill"></i>
+                    <div class="nav-square-title">Analytics</div>
+                </div>
+
+                <!-- Role Management & Audit Logs: Admin rules matching NavMenu -->
+                <AuthorizeView Roles="Admin" Context="adminModulesContext">
+                    <Authorized>
+                        <div class="nav-square" @onclick='() => NavManager.NavigateTo("/roles")'>
+                            <i class="bi bi-shield-lock-fill"></i>
+                            <div class="nav-square-title">Role Management</div>
+                        </div>
+
+                        <div class="nav-square" @onclick='() => NavManager.NavigateTo("/audit-logs")'>
+                            <i class="bi bi-journal-text"></i>
+                            <div class="nav-square-title">Audit Logs</div>
+                        </div>
+                    </Authorized>
+                    <NotAuthorized>
+                        <div class="nav-square nav-square-restricted" @onclick='() => NavManager.NavigateTo("/audit-logs")'>
+                            <i class="bi bi-journal-text"></i>
+                            <div class="nav-square-title">Audit Logs</div>
+                            <small class="fst-italic mt-1">(restricted)</small>
+                        </div>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+</div>

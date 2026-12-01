@@ -1,0 +1,310 @@
+﻿@page "/analytics"
+@attribute [Authorize]
+@using CollabSpace.Data
+@using CollabSpace.Models
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@inject ApplicationDbContext DbContext
+
+<PageTitle>CollabSpace - Analytics</PageTitle>
+
+<style>
+    .analytics-shell {
+        background: linear-gradient(180deg, #0b1e59 0%, #24124d 50%, #3b0a45 100%);
+        color: #ffffff;
+        border-radius: 14px;
+        padding: 2rem;
+        min-height: calc(100vh - 110px);
+        box-shadow: 0 10px 28px rgba(11, 30, 89, 0.28);
+    }
+
+    .analytics-subtitle {
+        color: rgba(255, 255, 255, 0.82);
+    }
+
+    .analytics-row {
+        background-color: rgba(164, 122, 214, 0.26);
+        border: 1px solid rgba(210, 180, 245, 0.38);
+        border-radius: 10px;
+        padding: 1.15rem 1.5rem;
+        color: #ffffff;
+        cursor: pointer;
+        transition: background-color 0.2s ease, transform 0.15s ease;
+    }
+
+        .analytics-row:hover {
+            background-color: rgba(178, 138, 226, 0.38);
+            transform: translateY(-1px);
+        }
+
+        .analytics-row.active-row {
+            background-color: rgba(186, 148, 232, 0.44);
+            border-color: rgba(235, 215, 255, 0.68);
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0;
+        }
+
+    .analytics-badge {
+        background-color: rgba(255, 255, 255, 0.2);
+        color: #ffffff;
+        font-size: 1.05rem;
+        font-weight: 700;
+        padding: 0.4rem 0.95rem;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+
+    .analytics-panel {
+        background-color: rgba(132, 92, 184, 0.24);
+        border: 1px solid rgba(210, 180, 245, 0.38);
+        border-top: none;
+        border-bottom-left-radius: 10px;
+        border-bottom-right-radius: 10px;
+        padding: 1.25rem 1.5rem;
+        color: #ffffff;
+    }
+
+    .analytics-table {
+        width: 100%;
+        color: #ffffff;
+        border-collapse: collapse;
+    }
+
+        .analytics-table thead th {
+            background-color: rgba(188, 152, 234, 0.34);
+            color: #ffffff;
+            font-weight: 600;
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+            text-align: left;
+        }
+
+        .analytics-table tbody td {
+            padding: 0.75rem 1rem;
+            color: #ffffff;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+        }
+
+        .analytics-table tbody tr:hover {
+            background-color: rgba(204, 172, 242, 0.22);
+        }
+
+    .role-pill {
+        display: inline-block;
+        padding: 0.2rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        background-color: rgba(255, 255, 255, 0.2);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+</style>
+
+<div class="analytics-shell">
+    <div class="mb-4">
+        <h2 class="fw-bold text-white mb-1">Workspace & User Analytics</h2>
+        <p class="analytics-subtitle mb-0">Click a summary row below to inspect workspace membership or creator invitation metrics.</p>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="d-flex align-items-center gap-2 text-white">
+            <div class="spinner-border spinner-border-sm text-light" role="status"></div>
+            <span>Loading analytics...</span>
+        </div>
+    }
+    else
+    {
+        @* ROW 1: TOTAL WORKSPACES *@
+        <div class="mb-3">
+            <div class="analytics-row d-flex justify-content-between align-items-center @(activeSection == "workspaces" ? "active-row" : "")"
+                 @onclick='() => ToggleSection("workspaces")'>
+                <div class="d-flex align-items-center gap-3">
+                    <i class="bi @(activeSection == "workspaces" ? "bi-chevron-down" : "bi-chevron-right") fs-5"></i>
+                    <span class="fs-5 fw-semibold">Total Workspaces</span>
+                </div>
+                <span class="analytics-badge">@workspaceStats.Count</span>
+            </div>
+
+            @if (activeSection == "workspaces")
+            {
+                <div class="analytics-panel">
+                    @if (!workspaceStats.Any())
+                    {
+                        <p class="mb-0 text-white-50">No workspaces have been created yet.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="analytics-table">
+                                <thead>
+                                    <tr>
+                                        <th>Workspace Name</th>
+                                        <th>Number of Users</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var ws in workspaceStats)
+                                    {
+                                        <tr>
+                                            <td class="fw-semibold">@ws.WorkspaceName</td>
+                                            <td>@ws.UserCount</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @* ROW 2: TOTAL USERS *@
+        <div>
+            <div class="analytics-row d-flex justify-content-between align-items-center @(activeSection == "users" ? "active-row" : "")"
+                 @onclick='() => ToggleSection("users")'>
+                <div class="d-flex align-items-center gap-3">
+                    <i class="bi @(activeSection == "users" ? "bi-chevron-down" : "bi-chevron-right") fs-5"></i>
+                    <span class="fs-5 fw-semibold">Total Users</span>
+                </div>
+                <span class="analytics-badge">@totalUsersCount</span>
+            </div>
+
+            @if (activeSection == "users")
+            {
+                <div class="analytics-panel">
+                    @if (!creatorStats.Any())
+                    {
+                        <p class="mb-0 text-white-50">No users have created workspaces yet.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="analytics-table">
+                                <thead>
+                                    <tr>
+                                        <th>User's Name</th>
+                                        <th>User Role</th>
+                                        <th>No. of Workspaces Created</th>
+                                        <th>No. of Users Invited</th>
+                                        <th>No. of Users Accepted Invite</th>
+                                        <th>No. of Users Rejected Invite</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var creator in creatorStats)
+                                    {
+                                        <tr>
+                                            <td class="fw-semibold">@creator.CreatorName</td>
+                                            <td><span class="role-pill">@creator.UserRole</span></td>
+                                            <td>@creator.WorkspacesCreated</td>
+                                            <td>@creator.UsersInvited</td>
+                                            <td>@creator.AcceptedInvites</td>
+                                            <td>@creator.RejectedInvites</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private string? activeSection = null;
+    private int totalUsersCount = 0;
+
+    private List<WorkspaceSummaryItem> workspaceStats = new();
+    private List<CreatorSummaryItem> creatorStats = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        totalUsersCount = await DbContext.Users.AsNoTracking().CountAsync();
+
+        var workspaces = await DbContext.Workspaces
+            .AsNoTracking()
+            .Include(w => w.Members)
+            .Include(w => w.Invites)
+            .ToListAsync();
+
+        var usersById = await DbContext.Users
+            .AsNoTracking()
+            .ToDictionaryAsync(
+                u => u.Id,
+                u => string.IsNullOrWhiteSpace(u.Name) ? (u.Email ?? u.UserName ?? "Unknown") : u.Name);
+
+        // Fetch Identity roles per user (e.g., Admin, Member)
+        var userRolesList = await (
+            from ur in DbContext.UserRoles.AsNoTracking()
+            join r in DbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+            select new { ur.UserId, RoleName = r.Name ?? "Member" }
+        ).ToListAsync();
+
+        var rolesByUserId = userRolesList
+            .GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(x => x.RoleName)));
+
+        // 1. Workspace list: Workspace Name + Number of active members
+        workspaceStats = workspaces
+            .Select(w => new WorkspaceSummaryItem
+            {
+                WorkspaceName = w.Name,
+                UserCount = w.Members.Count
+            })
+            .OrderBy(w => w.WorkspaceName)
+            .ToList();
+
+        // 2. Creator breakdown: Only users who own/created at least one workspace
+        creatorStats = workspaces
+            .GroupBy(w => w.OwnerId)
+            .Select(g =>
+            {
+                var ownerId = g.Key;
+                var allInvitesForOwnedWorkspaces = g.SelectMany(w => w.Invites).ToList();
+
+                return new CreatorSummaryItem
+                {
+                    CreatorName = usersById.TryGetValue(ownerId, out var name) ? name : "Unknown User",
+                    UserRole = rolesByUserId.TryGetValue(ownerId, out var role) ? role : "Member",
+                    WorkspacesCreated = g.Count(),
+                    UsersInvited = allInvitesForOwnedWorkspaces.Count,
+                    AcceptedInvites = allInvitesForOwnedWorkspaces.Count(i =>
+                        string.Equals(i.Status, "Accepted", StringComparison.OrdinalIgnoreCase)),
+                    RejectedInvites = allInvitesForOwnedWorkspaces.Count(i =>
+                        string.Equals(i.Status, "Declined", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(i.Status, "Rejected", StringComparison.OrdinalIgnoreCase))
+                };
+            })
+            .OrderByDescending(c => c.WorkspacesCreated)
+            .ThenBy(c => c.CreatorName)
+            .ToList();
+
+        isLoading = false;
+    }
+
+    private void ToggleSection(string section)
+    {
+        activeSection = activeSection == section ? null : section;
+    }
+
+    private class WorkspaceSummaryItem
+    {
+        public string WorkspaceName { get; set; } = string.Empty;
+        public int UserCount { get; set; }
+    }
+
+    private class CreatorSummaryItem
+    {
+        public string CreatorName { get; set; } = string.Empty;
+        public string UserRole { get; set; } = "Member";
+        public int WorkspacesCreated { get; set; }
+        public int UsersInvited { get; set; }
+        public int AcceptedInvites { get; set; }
+        public int RejectedInvites { get; set; }
+    }
+}

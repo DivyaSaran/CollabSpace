@@ -40,6 +40,8 @@ builder.Services.AddAutoMapper(cfg =>
     cfg.AddProfile<CollabSpace.Mappings.MappingProfile>();
 });
 
+
+
 //  Register ASP.NET Core Identity with production security rules
 builder.Services.AddIdentity<User, IdentityRole>(options =>
 {
@@ -51,6 +53,7 @@ builder.Services.AddIdentity<User, IdentityRole>(options =>
 
     // Email uniqueness constraint
     options.User.RequireUniqueEmail = true;
+    options.SignIn.RequireConfirmedEmail = true; // Blocks login until email link is clicked
 
     // Brute-force account lockout protection
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
@@ -84,6 +87,10 @@ builder.Services.AddAuthorization(options =>
               .RequireClaim(System.Security.Claims.ClaimTypes.Email)
               .RequireClaim("DisplayName"));
 });
+
+//Email verification and password reset services
+// 1. Register SMTP Email Service
+builder.Services.AddTransient<IEmailService, SmtpEmailService>();
 
 builder.Services.AddScoped(serv => new HttpClient
 {
