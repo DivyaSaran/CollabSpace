@@ -18,6 +18,8 @@ namespace CollabSpace.Data
         public DbSet<WorkspaceAccessRequest> WorkspaceAccessRequests => Set<WorkspaceAccessRequest>();
 
         public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+        public DbSet<WorkspaceOwnershipRequest> WorkspaceOwnershipRequests { get; set; }
         protected override void OnModelCreating(ModelBuilder builder)
         {
             // Note :::: CRITICAL: Always call base.OnModelCreating first.
@@ -74,6 +76,25 @@ namespace CollabSpace.Data
                 .WithMany()
                 .HasForeignKey(ar => ar.RequesterUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<WorkspaceOwnershipRequest>()
+                .HasOne(wor => wor.FromUser)
+                .WithMany()
+                .HasForeignKey(wor => wor.FromUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<WorkspaceOwnershipRequest>()
+                .HasOne(wor => wor.ToUser)
+                .WithMany()
+                .HasForeignKey(wor => wor.ToUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<WorkspaceOwnershipRequest>()
+                .HasOne(wor => wor.Workspace)
+                .WithMany()
+                .HasForeignKey(wor => wor.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+
         }
 
     }

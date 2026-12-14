@@ -1,10 +1,12 @@
 ﻿@page "/analytics"
 @attribute [Authorize]
+@using System.Net.Http.Json
 @using CollabSpace.Data
 @using CollabSpace.Models
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
 @inject ApplicationDbContext DbContext
+@inject IJSRuntime JS
 
 <PageTitle>CollabSpace - Analytics</PageTitle>
 
@@ -16,10 +18,6 @@
         padding: 2rem;
         min-height: calc(100vh - 110px);
         box-shadow: 0 10px 28px rgba(11, 30, 89, 0.28);
-    }
-
-    .analytics-subtitle {
-        color: rgba(255, 255, 255, 0.82);
     }
 
     .analytics-row {
@@ -60,51 +58,47 @@
         border-top: none;
         border-bottom-left-radius: 10px;
         border-bottom-right-radius: 10px;
-        padding: 1.25rem 1.5rem;
+        padding: 1.5rem;
         color: #ffffff;
     }
 
-    .analytics-table {
-        width: 100%;
-        color: #ffffff;
-        border-collapse: collapse;
+    .viz-card {
+        background-color: rgba(24, 14, 58, 0.55);
+        border: 1px solid rgba(215, 185, 250, 0.38);
+        border-radius: 12px;
+        padding: 1.25rem;
+        height: 100%;
     }
 
-        .analytics-table thead th {
-            background-color: rgba(188, 152, 234, 0.34);
-            color: #ffffff;
-            font-weight: 600;
-            padding: 0.75rem 1rem;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.3);
-            text-align: left;
+    .pie-slice {
+        cursor: pointer;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+        .pie-slice:hover {
+            opacity: 0.86;
         }
 
-        .analytics-table tbody td {
-            padding: 0.75rem 1rem;
-            color: #ffffff;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.16);
-        }
-
-        .analytics-table tbody tr:hover {
-            background-color: rgba(204, 172, 242, 0.22);
-        }
-
-    .role-pill {
+    .legend-dot {
         display: inline-block;
-        padding: 0.2rem 0.65rem;
-        border-radius: 999px;
-        font-size: 0.8rem;
-        font-weight: 600;
-        background-color: rgba(255, 255, 255, 0.2);
-        color: #ffffff;
-        border: 1px solid rgba(255, 255, 255, 0.35);
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        margin-right: 8px;
+    }
+
+    .clickable-user-link {
+        color: #fde047 !important;
+        text-decoration: underline;
+        cursor: pointer;
+        font-weight: 700;
     }
 </style>
 
 <div class="analytics-shell">
     <div class="mb-4">
-        <h2 class="fw-bold text-white mb-1">Workspace & User Analytics</h2>
-        <p class="analytics-subtitle mb-0">Click a summary row below to inspect workspace membership or creator invitation metrics.</p>
+        <h2 class="fw-bold text-white mb-1">Workspace &amp; User Analytics</h2>
+        <p class="analytics-subtitle mb-0">Click a summary row below to inspect workspace membership, creator metrics, and interactive visualizations.</p>
     </div>
 
     @if (isLoading)
@@ -116,13 +110,15 @@
     }
     else
     {
-        @* ROW 1: TOTAL WORKSPACES *@
+        @* =========================================================
+           SECTION 1: WORKSPACE ANALYTICS
+           ========================================================= *@
         <div class="mb-3">
             <div class="analytics-row d-flex justify-content-between align-items-center @(activeSection == "workspaces" ? "active-row" : "")"
                  @onclick='() => ToggleSection("workspaces")'>
                 <div class="d-flex align-items-center gap-3">
                     <i class="bi @(activeSection == "workspaces" ? "bi-chevron-down" : "bi-chevron-right") fs-5"></i>
-                    <span class="fs-5 fw-semibold">Total Workspaces</span>
+                    <span class="fs-5 fw-semibold">Workspace Analytics</span>
                 </div>
                 <span class="analytics-badge">@workspaceStats.Count</span>
             </div>
@@ -136,8 +132,34 @@
                     }
                     else
                     {
-                        <div class="table-responsive">
-                            <table class="analytics-table">
+                        <!-- Download Toolbar -->
+                        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                            <span class="fw-semibold">Workspaces Overview</span>
+                            <div class="position-relative">
+                                <button type="button"
+                                        class="btn btn-sm btn-purple-glass"
+                                        @onclick="() => showWsDownloadMenu = !showWsDownloadMenu">
+                                    <i class="bi bi-download me-1"></i> Download Table
+                                </button>
+                                @if (showWsDownloadMenu)
+                                {
+                                    <div class="card position-absolute end-0 mt-1 p-2 shadow" style="z-index: 20; min-width: 180px;">
+                                        <button class="btn btn-sm btn-purple-glass w-100 mb-1 text-start"
+                                                @onclick='() => ExportWorkspaceTable("csv")'>
+                                            <i class="bi bi-filetype-csv me-2"></i> Download .CSV
+                                        </button>
+                                        <button class="btn btn-sm btn-purple-glass w-100 text-start"
+                                                @onclick='() => ExportWorkspaceTable("xlsx")'>
+                                            <i class="bi bi-file-earmark-excel me-2"></i> Download Excel (.xlsx)
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Table -->
+                        <div class="table-responsive mb-4">
+                            <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
                                         <th>Workspace Name</th>
@@ -147,7 +169,7 @@
                                 <tbody>
                                     @foreach (var ws in workspaceStats)
                                     {
-                                        <tr>
+                                        <tr style="cursor: pointer;" @onclick="() => SelectWorkspaceForPie(ws)">
                                             <td class="fw-semibold">@ws.WorkspaceName</td>
                                             <td>@ws.UserCount</td>
                                         </tr>
@@ -155,18 +177,109 @@
                                 </tbody>
                             </table>
                         </div>
+
+                        <!-- Side-by-Side Pie Charts -->
+                        <div class="row g-4">
+                            <!-- Left Pie Chart: All Workspaces -->
+                            <div class="col-md-6">
+                                <div class="viz-card">
+                                    <h6 class="fw-bold mb-1">Total Workspaces Distribution</h6>
+                                    <small class="d-block mb-3">Click any slice to inspect its user count next to this chart.</small>
+
+                                    <div class="d-flex align-items-center justify-content-around flex-wrap gap-3">
+                                        <svg width="220" height="220" viewBox="-1.15 -1.15 2.3 2.3" style="transform: rotate(-90deg);">
+                                            @foreach (var slice in BuildPieSlices(workspaceStats.Select(w => (w.WorkspaceName, (double)Math.Max(w.UserCount, 1))).ToList()))
+                                            {
+                                                var wsMatch = workspaceStats.First(w => w.WorkspaceName == slice.Label);
+                                                <path d="@slice.PathData"
+                                                      fill="@slice.Color"
+                                                      stroke="#1b0e3d"
+                                                      stroke-width="0.03"
+                                                      class="pie-slice"
+                                                      @onclick="() => SelectWorkspaceForPie(wsMatch)" />
+                                            }
+                                        </svg>
+
+                                        <div>
+                                            @foreach (var (ws, idx) in workspaceStats.Select((w, i) => (w, i)))
+                                            {
+                                                <div class="mb-2" style="cursor: pointer;" @onclick="() => SelectWorkspaceForPie(ws)">
+                                                    <span class="legend-dot" style="background-color: @GetColor(idx);"></span>
+                                                    <span class="fw-semibold">@ws.WorkspaceName</span>
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Right Pie Chart: Selected Workspace Users -->
+                            @if (selectedWorkspaceForChart != null)
+                            {
+                                <div class="col-md-6">
+                                    <div class="viz-card">
+                                        <h6 class="fw-bold mb-1">Users in "@selectedWorkspaceForChart.WorkspaceName"</h6>
+                                        <small class="d-block mb-3">
+                                            @selectedWorkspaceForChart.UserCount user(s) out of @totalUsersCount total platform users
+                                        </small>
+
+                                        @{
+                                            var inWs = selectedWorkspaceForChart.UserCount;
+                                            var otherUsers = Math.Max(0, totalUsersCount - inWs);
+                                            var wsUserSlices = BuildPieSlices(new List<(string, double)>
+                                            {
+                                                ($"Members ({inWs})", inWs),
+                                                ($"Other Users ({otherUsers})", otherUsers)
+                                            });
+                                        }
+
+                                        <div class="d-flex align-items-center justify-content-around flex-wrap gap-3">
+                                            <svg width="220" height="220" viewBox="-1.15 -1.15 2.3 2.3" style="transform: rotate(-90deg);">
+                                                @foreach (var slice in wsUserSlices)
+                                                {
+                                                    <path d="@slice.PathData"
+                                                          fill="@slice.Color"
+                                                          stroke="#1b0e3d"
+                                                          stroke-width="0.03" />
+                                                }
+                                            </svg>
+
+                                            <div>
+                                                <div class="mb-2">
+                                                    <span class="legend-dot" style="background-color: @GetColor(0);"></span>
+                                                    <span class="fw-bold">Users in Workspace: @inWs</span>
+                                                </div>
+                                                <div>
+                                                    <span class="legend-dot" style="background-color: @GetColor(1);"></span>
+                                                    <span>Other Platform Users: @otherUsers</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        @if (!string.IsNullOrEmpty(groqWorkspaceInsight))
+                                        {
+                                            <div class="mt-3 pt-2 border-top border-light border-opacity-25 small">
+                                                <i class="bi bi-stars me-1"></i> @groqWorkspaceInsight
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
                     }
                 </div>
             }
         </div>
 
-        @* ROW 2: TOTAL USERS *@
+        @* =========================================================
+           SECTION 2: USERS' ANALYTICS
+           ========================================================= *@
         <div>
             <div class="analytics-row d-flex justify-content-between align-items-center @(activeSection == "users" ? "active-row" : "")"
                  @onclick='() => ToggleSection("users")'>
                 <div class="d-flex align-items-center gap-3">
                     <i class="bi @(activeSection == "users" ? "bi-chevron-down" : "bi-chevron-right") fs-5"></i>
-                    <span class="fs-5 fw-semibold">Total Users</span>
+                    <span class="fs-5 fw-semibold">Users' Analytics</span>
                 </div>
                 <span class="analytics-badge">@totalUsersCount</span>
             </div>
@@ -180,8 +293,34 @@
                     }
                     else
                     {
-                        <div class="table-responsive">
-                            <table class="analytics-table">
+                        <!-- Download Toolbar -->
+                        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                            <span class="fw-semibold">Creator Workspace &amp; Invitation Metrics (Click a user's name to visualize)</span>
+                            <div class="position-relative">
+                                <button type="button"
+                                        class="btn btn-sm btn-purple-glass"
+                                        @onclick="() => showUsersDownloadMenu = !showUsersDownloadMenu">
+                                    <i class="bi bi-download me-1"></i> Download Table
+                                </button>
+                                @if (showUsersDownloadMenu)
+                                {
+                                    <div class="card position-absolute end-0 mt-1 p-2 shadow" style="z-index: 20; min-width: 180px;">
+                                        <button class="btn btn-sm btn-purple-glass w-100 mb-1 text-start"
+                                                @onclick='() => ExportUsersTable("csv")'>
+                                            <i class="bi bi-filetype-csv me-2"></i> Download .CSV
+                                        </button>
+                                        <button class="btn btn-sm btn-purple-glass w-100 text-start"
+                                                @onclick='() => ExportUsersTable("xlsx")'>
+                                            <i class="bi bi-file-earmark-excel me-2"></i> Download Excel (.xlsx)
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Creator Table -->
+                        <div class="table-responsive mb-4">
+                            <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
                                         <th>User's Name</th>
@@ -196,8 +335,14 @@
                                     @foreach (var creator in creatorStats)
                                     {
                                         <tr>
-                                            <td class="fw-semibold">@creator.CreatorName</td>
-                                            <td><span class="role-pill">@creator.UserRole</span></td>
+                                            <td>
+                                                <button type="button"
+                                                        class="btn btn-link p-0 clickable-user-link"
+                                                        @onclick="() => SelectCreatorForDonut(creator)">
+                                                    @creator.CreatorName
+                                                </button>
+                                            </td>
+                                            <td><span class="badge bg-secondary">@creator.UserRole</span></td>
                                             <td>@creator.WorkspacesCreated</td>
                                             <td>@creator.UsersInvited</td>
                                             <td>@creator.AcceptedInvites</td>
@@ -207,6 +352,102 @@
                                 </tbody>
                             </table>
                         </div>
+
+                        <!-- Drill-Down Donut Chart (Workspaces Created) + Bar Chart (Invited / Accepted / Rejected) -->
+                        @if (selectedCreatorForChart != null)
+                        {
+                            <div class="row g-4">
+                                <!-- Left: Donut Chart of Workspaces Created by Selected User -->
+                                <div class="col-md-6">
+                                    <div class="viz-card">
+                                        <h6 class="fw-bold mb-1">Workspaces Created by @selectedCreatorForChart.CreatorName (@selectedCreatorForChart.WorkspacesCreated)</h6>
+                                        <small class="d-block mb-3">Click any workspace slice on the donut chart to view its invitation bar chart.</small>
+
+                                        @{
+                                            var donutSlices = BuildPieSlices(
+                                                selectedCreatorForChart.OwnedWorkspaces
+                                                    .Select(w => (w.WorkspaceName, 1.0))
+                                                    .ToList());
+                                        }
+
+                                        <div class="d-flex align-items-center justify-content-around flex-wrap gap-3">
+                                            <svg width="220" height="220" viewBox="-1.15 -1.15 2.3 2.3" style="transform: rotate(-90deg);">
+                                                @foreach (var slice in donutSlices)
+                                                {
+                                                    var wsItem = selectedCreatorForChart.OwnedWorkspaces.First(w => w.WorkspaceName == slice.Label);
+                                                    <path d="@slice.PathData"
+                                                          fill="@slice.Color"
+                                                          stroke="#1b0e3d"
+                                                          stroke-width="0.03"
+                                                          class="pie-slice"
+                                                          @onclick="() => SelectWorkspaceForBarChart(wsItem)" />
+                                                }
+                                                <!-- Center Donut Cutout -->
+                                                <circle cx="0" cy="0" r="0.55" fill="#23124c" />
+                                            </svg>
+
+                                            <div>
+                                                @foreach (var (ws, idx) in selectedCreatorForChart.OwnedWorkspaces.Select((w, i) => (w, i)))
+                                                {
+                                                    <div class="mb-2" style="cursor: pointer;" @onclick="() => SelectWorkspaceForBarChart(ws)">
+                                                        <span class="legend-dot" style="background-color: @GetColor(idx);"></span>
+                                                        <span class="fw-semibold">@ws.WorkspaceName</span>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Right: Bar Chart for Selected Workspace Slice -->
+                                @if (selectedCreatorWorkspaceForBar != null)
+                                {
+                                    var maxVal = Math.Max(1, Math.Max(
+                                        selectedCreatorWorkspaceForBar.Invited,
+                                        Math.Max(selectedCreatorWorkspaceForBar.Accepted, selectedCreatorWorkspaceForBar.Rejected)));
+
+                                    <div class="col-md-6">
+                                        <div class="viz-card">
+                                            <h6 class="fw-bold mb-1">Invitations — "@selectedCreatorWorkspaceForBar.WorkspaceName"</h6>
+                                            <small class="d-block mb-3">Invited vs. Accepted vs. Rejected Users</small>
+
+                                            <div class="d-flex align-items-end justify-content-around pt-3 pb-2" style="height: 210px; border-bottom: 1px solid rgba(255,255,255,0.3);">
+                                                <!-- Invited Bar -->
+                                                <div class="text-center" style="width: 26%;">
+                                                    <div class="fw-bold mb-1">@selectedCreatorWorkspaceForBar.Invited</div>
+                                                    <div style="height: @(140 * selectedCreatorWorkspaceForBar.Invited / maxVal)px; min-height: 6px; background-color: #38bdf8; border-radius: 6px 6px 0 0;"></div>
+                                                </div>
+
+                                                <!-- Accepted Bar -->
+                                                <div class="text-center" style="width: 26%;">
+                                                    <div class="fw-bold mb-1">@selectedCreatorWorkspaceForBar.Accepted</div>
+                                                    <div style="height: @(140 * selectedCreatorWorkspaceForBar.Accepted / maxVal)px; min-height: 6px; background-color: #4ade80; border-radius: 6px 6px 0 0;"></div>
+                                                </div>
+
+                                                <!-- Rejected Bar -->
+                                                <div class="text-center" style="width: 26%;">
+                                                    <div class="fw-bold mb-1">@selectedCreatorWorkspaceForBar.Rejected</div>
+                                                    <div style="height: @(140 * selectedCreatorWorkspaceForBar.Rejected / maxVal)px; min-height: 6px; background-color: #f87171; border-radius: 6px 6px 0 0;"></div>
+                                                </div>
+                                            </div>
+
+                                            <div class="d-flex justify-content-around pt-2 fw-semibold small">
+                                                <span style="width: 26%; text-align: center;">Invited</span>
+                                                <span style="width: 26%; text-align: center;">Accepted</span>
+                                                <span style="width: 26%; text-align: center;">Rejected</span>
+                                            </div>
+
+                                            @if (!string.IsNullOrEmpty(groqUserBarInsight))
+                                            {
+                                                <div class="mt-3 pt-2 border-top border-light border-opacity-25 small">
+                                                    <i class="bi bi-stars me-1"></i> @groqUserBarInsight
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
                     }
                 </div>
             }
@@ -219,8 +460,25 @@
     private string? activeSection = null;
     private int totalUsersCount = 0;
 
+    private bool showWsDownloadMenu = false;
+    private bool showUsersDownloadMenu = false;
+
     private List<WorkspaceSummaryItem> workspaceStats = new();
     private List<CreatorSummaryItem> creatorStats = new();
+
+    private WorkspaceSummaryItem? selectedWorkspaceForChart;
+    private CreatorSummaryItem? selectedCreatorForChart;
+    private CreatorWorkspaceBreakdown? selectedCreatorWorkspaceForBar;
+
+    private string? groqWorkspaceInsight;
+    private string? groqUserBarInsight;
+
+    private static readonly string[] ChartPalette =
+    {
+        "#c084fc", "#38bdf8", "#facc15", "#4ade80", "#f472b6", "#fb923c", "#a78bfa", "#2dd4bf"
+    };
+
+    private static string GetColor(int index) => ChartPalette[index % ChartPalette.Length];
 
     protected override async Task OnInitializedAsync()
     {
@@ -238,7 +496,6 @@
                 u => u.Id,
                 u => string.IsNullOrWhiteSpace(u.Name) ? (u.Email ?? u.UserName ?? "Unknown") : u.Name);
 
-        // Fetch Identity roles per user (e.g., Admin, Member)
         var userRolesList = await (
             from ur in DbContext.UserRoles.AsNoTracking()
             join r in DbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
@@ -249,7 +506,6 @@
             .GroupBy(x => x.UserId)
             .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(x => x.RoleName)));
 
-        // 1. Workspace list: Workspace Name + Number of active members
         workspaceStats = workspaces
             .Select(w => new WorkspaceSummaryItem
             {
@@ -259,25 +515,34 @@
             .OrderBy(w => w.WorkspaceName)
             .ToList();
 
-        // 2. Creator breakdown: Only users who own/created at least one workspace
         creatorStats = workspaces
             .GroupBy(w => w.OwnerId)
             .Select(g =>
             {
                 var ownerId = g.Key;
-                var allInvitesForOwnedWorkspaces = g.SelectMany(w => w.Invites).ToList();
+                var allInvites = g.SelectMany(w => w.Invites).ToList();
+
+                var ownedBreakdown = g.Select(w => new CreatorWorkspaceBreakdown
+                {
+                    WorkspaceName = w.Name,
+                    Invited = w.Invites.Count,
+                    Accepted = w.Invites.Count(i => string.Equals(i.Status, "Accepted", StringComparison.OrdinalIgnoreCase)),
+                    Rejected = w.Invites.Count(i =>
+                        string.Equals(i.Status, "Declined", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(i.Status, "Rejected", StringComparison.OrdinalIgnoreCase))
+                }).ToList();
 
                 return new CreatorSummaryItem
                 {
                     CreatorName = usersById.TryGetValue(ownerId, out var name) ? name : "Unknown User",
                     UserRole = rolesByUserId.TryGetValue(ownerId, out var role) ? role : "Member",
                     WorkspacesCreated = g.Count(),
-                    UsersInvited = allInvitesForOwnedWorkspaces.Count,
-                    AcceptedInvites = allInvitesForOwnedWorkspaces.Count(i =>
-                        string.Equals(i.Status, "Accepted", StringComparison.OrdinalIgnoreCase)),
-                    RejectedInvites = allInvitesForOwnedWorkspaces.Count(i =>
+                    UsersInvited = allInvites.Count,
+                    AcceptedInvites = allInvites.Count(i => string.Equals(i.Status, "Accepted", StringComparison.OrdinalIgnoreCase)),
+                    RejectedInvites = allInvites.Count(i =>
                         string.Equals(i.Status, "Declined", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(i.Status, "Rejected", StringComparison.OrdinalIgnoreCase))
+                        string.Equals(i.Status, "Rejected", StringComparison.OrdinalIgnoreCase)),
+                    OwnedWorkspaces = ownedBreakdown
                 };
             })
             .OrderByDescending(c => c.WorkspacesCreated)
@@ -290,12 +555,177 @@
     private void ToggleSection(string section)
     {
         activeSection = activeSection == section ? null : section;
+        showWsDownloadMenu = false;
+        showUsersDownloadMenu = false;
+    }
+
+    private async Task SelectWorkspaceForPie(WorkspaceSummaryItem ws)
+    {
+        selectedWorkspaceForChart = ws;
+        groqWorkspaceInsight = await FetchGroqVizInsightAsync(
+            "pie",
+            $"Users in {ws.WorkspaceName}",
+            new[] { "Members", "Other Users" },
+            new double[] { ws.UserCount, Math.Max(0, totalUsersCount - ws.UserCount) });
+    }
+
+    private async Task SelectCreatorForDonut(CreatorSummaryItem creator)
+    {
+        selectedCreatorForChart = creator;
+        selectedCreatorWorkspaceForBar = null;
+        groqUserBarInsight = null;
+
+        if (creator.OwnedWorkspaces.Count == 1)
+        {
+            await SelectWorkspaceForBarChart(creator.OwnedWorkspaces[0]);
+        }
+    }
+
+    private async Task SelectWorkspaceForBarChart(CreatorWorkspaceBreakdown ws)
+    {
+        selectedCreatorWorkspaceForBar = ws;
+        groqUserBarInsight = await FetchGroqVizInsightAsync(
+            "bar",
+            $"Invitations for {ws.WorkspaceName}",
+            new[] { "Invited", "Accepted", "Rejected" },
+            new double[] { ws.Invited, ws.Accepted, ws.Rejected });
+    }
+
+    private async Task<string?> FetchGroqVizInsightAsync(string chartType, string title, string[] labels, double[] values)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            var resp = await http.PostAsJsonAsync("http://localhost:8001/api/viz/render", new
+            {
+                chart_type = chartType,
+                title,
+                labels,
+                values,
+                use_groq_summary = true
+            });
+            if (resp.IsSuccessStatusCode)
+            {
+                var data = await resp.Content.ReadFromJsonAsync<VizServiceResponse>();
+                return data?.GroqInsight;
+            }
+        }
+        catch
+        {
+            // Fallback silently when Python microservice is offline
+        }
+        return null;
+    }
+
+    private async Task ExportWorkspaceTable(string format)
+    {
+        showWsDownloadMenu = false;
+        var headers = new[] { "Workspace Name", "Number of Users" };
+        var rows = workspaceStats.Select(w => new object[] { w.WorkspaceName, w.UserCount }).ToArray();
+
+        if (format == "csv")
+            await JS.InvokeVoidAsync("collabSpaceExport.downloadCsv", "workspace-analytics.csv", headers, rows);
+        else
+            await JS.InvokeVoidAsync("collabSpaceExport.downloadExcel", "workspace-analytics.xlsx", "Workspace Analytics", headers, rows);
+    }
+
+    private async Task ExportUsersTable(string format)
+    {
+        showUsersDownloadMenu = false;
+        var headers = new[]
+        {
+            "User's Name",
+            "User Role",
+            "No. of Workspaces Created",
+            "No. of Users Invited",
+            "No. of Users Accepted Invite",
+            "No. of Users Rejected Invite"
+        };
+        var rows = creatorStats.Select(c => new object[]
+        {
+            c.CreatorName,
+            c.UserRole,
+            c.WorkspacesCreated,
+            c.UsersInvited,
+            c.AcceptedInvites,
+            c.RejectedInvites
+        }).ToArray();
+
+        if (format == "csv")
+            await JS.InvokeVoidAsync("collabSpaceExport.downloadCsv", "users-analytics.csv", headers, rows);
+        else
+            await JS.InvokeVoidAsync("collabSpaceExport.downloadExcel", "users-analytics.xlsx", "Users Analytics", headers, rows);
+    }
+
+    private static List<PieSliceModel> BuildPieSlices(List<(string Label, double Value)> items)
+    {
+        var result = new List<PieSliceModel>();
+        var total = items.Sum(x => x.Value);
+        if (total <= 0) return result;
+
+        double cumulative = 0;
+        for (int i = 0; i < items.Count; i++)
+        {
+            var (label, val) = items[i];
+            if (val <= 0) continue;
+
+            var fraction = val / total;
+            if (fraction >= 0.9999)
+            {
+                result.Add(new PieSliceModel
+                {
+                    Label = label,
+                    Color = GetColor(i),
+                    PathData = "M 1 0 A 1 1 0 1 1 -1 0 A 1 1 0 1 1 1 0 Z"
+                });
+                break;
+            }
+
+            var startAngle = cumulative * 2 * Math.PI;
+            cumulative += fraction;
+            var endAngle = cumulative * 2 * Math.PI;
+
+            var x1 = Math.Cos(startAngle);
+            var y1 = Math.Sin(startAngle);
+            var x2 = Math.Cos(endAngle);
+            var y2 = Math.Sin(endAngle);
+            var largeArc = fraction > 0.5 ? 1 : 0;
+
+            result.Add(new PieSliceModel
+            {
+                Label = label,
+                Color = GetColor(i),
+                PathData = $"M 0 0 L {x1:F4} {y1:F4} A 1 1 0 {largeArc} 1 {x2:F4} {y2:F4} Z"
+            });
+        }
+        return result;
+    }
+
+    private class PieSliceModel
+    {
+        public string Label { get; set; } = string.Empty;
+        public string Color { get; set; } = "#c084fc";
+        public string PathData { get; set; } = string.Empty;
+    }
+
+    private class VizServiceResponse
+    {
+        public string? ImageBase64 { get; set; }
+        public string? GroqInsight { get; set; }
     }
 
     private class WorkspaceSummaryItem
     {
         public string WorkspaceName { get; set; } = string.Empty;
         public int UserCount { get; set; }
+    }
+
+    private class CreatorWorkspaceBreakdown
+    {
+        public string WorkspaceName { get; set; } = string.Empty;
+        public int Invited { get; set; }
+        public int Accepted { get; set; }
+        public int Rejected { get; set; }
     }
 
     private class CreatorSummaryItem
@@ -306,5 +736,6 @@
         public int UsersInvited { get; set; }
         public int AcceptedInvites { get; set; }
         public int RejectedInvites { get; set; }
+        public List<CreatorWorkspaceBreakdown> OwnedWorkspaces { get; set; } = new();
     }
 }

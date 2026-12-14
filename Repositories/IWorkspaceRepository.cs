@@ -64,5 +64,24 @@ namespace CollabSpace.Repositories
         Task<IEnumerable<WorkspaceAccessRequestDto>> GetUserAccessRequestsAsync(string userId);
         Task<(bool Succeeded, string Message)> ReviewAccessRequestAsync(int requestId, string reviewerUserId, bool approve);
 
+        Task<(bool Succeeded, string Message, string AuditMessage)> TransferOwnershipAsync(int workspaceId,string currentUserId,string newManagerUserId);
+
+        Task<(bool Succeeded, string Message)> RequestOwnershipTransferAsync(
+        int workspaceId,
+        string currentUserId,
+        string targetUserId,
+        string transferMode);
+
+        Task<IEnumerable<WorkspaceOwnershipRequestDto>> GetPendingOwnershipRequestsForUserAsync(string userId);
+
+        Task<IEnumerable<WorkspaceOwnershipRequestDto>> GetUnreadOwnershipNoticesForSenderAsync(string userId);
+
+        Task DismissOwnershipNoticeAsync(int requestId, string userId);
+
+        Task<(bool Succeeded, string Message, string AuditMessage)> RespondToOwnershipRequestAsync(
+            int requestId,
+            string respondingUserId,
+            bool accept);
+
     }
 }

@@ -1,0 +1,166 @@
+﻿@page "/user-workspace/collaborators"
+@attribute [Authorize]
+@using System.Security.Claims
+@using CollabSpace.Data
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ApplicationDbContext DbContext
+@inject NavigationManager NavManager
+
+<PageTitle>CollabSpace - Collaborating Users</PageTitle>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">Collaborating Users</h2>
+            <p class="text-muted mb-0">Teammates invited to collaborate in your workspaces.</p>
+        </div>
+        <button class="btn btn-purple-glass text-white" @onclick='() => NavManager.NavigateTo("/user-workspace")'>
+            <i class="bi bi-arrow-left me-1"></i> Back to User Workspace
+        </button>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Collaborators</span>
+            <span class="badge bg-secondary">@collaborators.Count</span>
+        </div>
+        <div class="card-body">
+            @if (isLoading)
+            {
+                <p class="text-muted mb-0"><em>Loading collaborating users...</em></p>
+            }
+            else if (!collaborators.Any())
+            {
+                <div class="py-5 text-center">
+                    <i class="bi bi-people display-5 d-block mb-3 text-muted"></i>
+                    <p class="mb-1 fw-semibold">No collaborating users yet.</p>
+                    <small class="text-muted">When users are invited into your workspace to collaborate, they will appear here automatically.</small>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Workspace</th>
+                                <th>Status / Role</th>
+                                <th>Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in collaborators)
+                            {
+                                <tr>
+                                    <td class="fw-semibold">
+                                        <button type="button"
+                                                class="btn btn-link p-0 fw-bold text-decoration-underline"
+                                                style="color: #fde047 !important;"
+                                                @onclick='() => NavManager.NavigateTo("/user-workspace/github")'>
+                                            @item.Name
+                                        </button>
+                                    </td>
+                                    <td>@item.Email</td>
+                                    <td>@item.WorkspaceName</td>
+                                    <td><span class="badge bg-info">@item.StatusOrRole</span></td>
+                                    <td class="small text-muted">@item.Date.ToShortDateString()</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool isLoading = true;
+    private List<CollaboratorRow> collaborators = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var currentUserId = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!string.IsNullOrEmpty(currentUserId))
+        {
+            // Workspaces owned or managed by the current user
+            var ownedWorkspaceIds = await DbContext.Workspaces
+                .AsNoTracking()
+                .Where(w => w.OwnerId == currentUserId)
+                .Select(w => w.Id)
+                .ToListAsync();
+
+            // Active members (excluding self) in the user's workspaces
+            var activeMembers = await DbContext.WorkspaceMembers
+                .AsNoTracking()
+                .Include(wm => wm.User)
+                .Include(wm => wm.Workspace)
+                .Where(wm => ownedWorkspaceIds.Contains(wm.WorkspaceId) && wm.UserId != currentUserId)
+                .ToListAsync();
+
+            // Invited users (Accepted or Pending) sent by the current user or for their workspaces
+            var invitedUsers = await DbContext.WorkspaceInvites
+                .AsNoTracking()
+                .Include(wi => wi.ReceiverUser)
+                .Include(wi => wi.Workspace)
+                .Where(wi => (ownedWorkspaceIds.Contains(wi.WorkspaceId) || wi.SenderUserId == currentUserId)
+                             && wi.ReceiverUserId != currentUserId)
+                .ToListAsync();
+
+            var rows = new List<CollaboratorRow>();
+
+            foreach (var m in activeMembers)
+            {
+                rows.Add(new CollaboratorRow
+                {
+                    UserId = m.UserId,
+                    WorkspaceId = m.WorkspaceId,
+                    Name = string.IsNullOrWhiteSpace(m.User?.Name) ? (m.User?.UserName ?? "User") : m.User.Name,
+                    Email = m.User?.Email ?? "Unknown",
+                    WorkspaceName = m.Workspace?.Name ?? "Workspace",
+                    StatusOrRole = m.WorkspaceRole,
+                    Date = m.JoinedAt
+                });
+            }
+
+            foreach (var inv in invitedUsers)
+            {
+                // Avoid duplicate row if already listed as an active member of that workspace
+                if (rows.Any(r => r.UserId == inv.ReceiverUserId && r.WorkspaceId == inv.WorkspaceId))
+                    continue;
+
+                rows.Add(new CollaboratorRow
+                {
+                    UserId = inv.ReceiverUserId,
+                    WorkspaceId = inv.WorkspaceId,
+                    Name = string.IsNullOrWhiteSpace(inv.ReceiverUser?.Name) ? (inv.ReceiverUser?.UserName ?? "User") : inv.ReceiverUser.Name,
+                    Email = inv.ReceiverUser?.Email ?? "Unknown",
+                    WorkspaceName = inv.Workspace?.Name ?? "Workspace",
+                    StatusOrRole = $"Invited ({inv.Status})",
+                    Date = inv.SentAt
+                });
+            }
+
+            collaborators = rows.OrderByDescending(r => r.Date).ToList();
+        }
+
+        isLoading = false;
+    }
+
+    private class CollaboratorRow
+    {
+        public string UserId { get; set; } = string.Empty;
+        public int WorkspaceId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string WorkspaceName { get; set; } = string.Empty;
+        public string StatusOrRole { get; set; } = string.Empty;
+        public DateTime Date { get; set; }
+    }
+}

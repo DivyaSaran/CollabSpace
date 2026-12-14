@@ -1,0 +1,476 @@
+﻿@page "/user-workspace/files"
+@attribute [Authorize]
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IWebHostEnvironment Env
+@inject NavigationManager NavManager
+@inject IJSRuntime JS
+
+<PageTitle>CollabSpace - Files and Folders</PageTitle>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">Files and Folders</h2>
+            <p class="text-muted mb-0">Upload, preview, and manage your workspace files, folders, and pictures.</p>
+        </div>
+        <button class="btn btn-purple-glass" @onclick='() => NavManager.NavigateTo("/user-workspace")'>
+            <i class="bi bi-arrow-left me-1"></i> Back to User Workspace
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show">
+            @statusMessage
+            <button type="button" class="btn-close" @onclick="() => statusMessage = null"></button>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show">
+            @errorMessage
+            <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+        </div>
+    }
+
+    <!-- Upload Toolbar -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-body d-flex flex-wrap align-items-center gap-3">
+            <!-- Upload Individual Files / Pictures -->
+            <label class="btn btn-purple-glass mb-0" style="cursor: pointer;">
+                <i class="bi bi-file-earmark-arrow-up me-2"></i> Upload Files / Pictures
+                <InputFile OnChange="HandleFilesUpload" multiple class="d-none" />
+            </label>
+
+            <!-- Upload Entire Folder (preserves folder + nested files) -->
+            <label class="btn btn-purple-glass mb-0" style="cursor: pointer;">
+                <i class="bi bi-folder-plus me-2"></i> Upload Folder
+                <input id="folderPickerInput"
+                       type="file"
+                       webkitdirectory
+                       directory
+                       multiple
+                       class="d-none"
+                       @onchange="HandleFolderUpload" />
+            </label>
+
+            <!-- Create Empty Folder -->
+            <div class="d-flex align-items-center gap-2 ms-auto">
+                <input type="text"
+                       class="form-control form-control-sm"
+                       style="max-width: 220px;"
+                       placeholder="New folder name..."
+                       @bind="newFolderName" />
+                <button class="btn btn-sm btn-purple-glass" @onclick="CreateFolder">
+                    <i class="bi bi-plus-lg me-1"></i> Create Folder
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Directory Explorer Card -->
+    <div class="card shadow-sm">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-0">
+                    <li class="breadcrumb-item">
+                        <button class="btn btn-link p-0 text-decoration-none text-white fw-bold"
+                                @onclick='() => NavigateToSubPath("")'>
+                            <i class="bi bi-hdd-fill me-1"></i> My Workspace
+                        </button>
+                    </li>
+                    @if (!string.IsNullOrEmpty(currentSubPath))
+                    {
+                        var segments = currentSubPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                        var accumulated = "";
+                        for (int i = 0; i < segments.Length; i++)
+                        {
+                            var seg = segments[i];
+                            accumulated = string.IsNullOrEmpty(accumulated) ? seg : $"{accumulated}/{seg}";
+                            var target = accumulated;
+                            <li class="breadcrumb-item">
+                                <button class="btn btn-link p-0 text-decoration-none text-white"
+                                        @onclick="() => NavigateToSubPath(target)">
+                                    @seg
+                                </button>
+                            </li>
+                        }
+                    }
+                </ol>
+            </nav>
+
+            @if (!string.IsNullOrEmpty(currentSubPath))
+            {
+                <button class="btn btn-sm btn-purple-glass" @onclick="NavigateUp">
+                    <i class="bi bi-arrow-up-circle me-1"></i> Up
+                </button>
+            }
+        </div>
+
+        <div class="card-body p-0">
+            @if (entries.Count == 0)
+            {
+                <div class="p-5 text-center">
+                    <i class="bi bi-cloud-upload display-5 d-block mb-3 text-muted"></i>
+                    <p class="mb-1 fw-semibold">This folder is empty.</p>
+                    <small class="text-muted">Click "Upload Files / Pictures" or "Upload Folder" above to add items.</small>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Type</th>
+                                <th>Size</th>
+                                <th>Uploaded</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var entry in entries)
+                            {
+                                <tr>
+                                    <td>
+                                        @if (entry.IsDirectory)
+                                        {
+                                            <button class="btn btn-link p-0 text-decoration-none fw-bold text-white"
+                                                    @onclick="() => NavigateToSubPath(entry.RelativePath)">
+                                                <i class="bi bi-folder-fill me-2" style="color: #fde047;"></i> @entry.Name
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn btn-link p-0 text-decoration-none text-white"
+                                                    @onclick="() => OpenPreview(entry)">
+                                                <i class="bi @(entry.IsImage ? "bi-image-fill" : entry.IsPdf ? "bi-file-earmark-pdf-fill" : "bi-file-earmark-text") me-2"
+                                                   style="color: #e9d5ff;"></i>
+                                                @entry.Name
+                                            </button>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-secondary">
+                                            @(entry.IsDirectory ? "Folder" : entry.IsImage ? "Picture" : entry.IsPdf ? "PDF" : "File")
+                                        </span>
+                                    </td>
+                                    <td class="small text-muted">
+                                        @(entry.IsDirectory ? $"{entry.ChildCount} item(s)" : $"{entry.SizeBytes / 1024.0:F1} KB")
+                                    </td>
+                                    <td class="small text-muted">@entry.ModifiedAt.ToShortDateString()</td>
+                                    <td class="text-end">
+                                        @if (!entry.IsDirectory)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-purple-glass py-0 px-2 me-1"
+                                                    @onclick="() => OpenPreview(entry)">
+                                                Preview
+                                            </button>
+                                            <a href="@entry.WebUrl" download="@entry.Name" class="btn btn-sm btn-purple-glass py-0 px-2 me-1">
+                                                Download
+                                            </a>
+                                        }
+                                        <button class="btn btn-sm btn-outline-danger py-0 px-2"
+                                                @onclick="() => DeleteEntry(entry)">
+                                            Delete
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Universal File / Picture / PDF Preview Modal -->
+    @if (previewEntry != null)
+    {
+        <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.72);">
+            <div class="modal-dialog modal-xl modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title text-truncate">
+                            <i class="bi bi-eye me-2"></i> @previewEntry.Name
+                        </h5>
+                        <div class="d-flex align-items-center gap-2">
+                            <a href="@previewEntry.WebUrl" download="@previewEntry.Name" class="btn btn-sm btn-purple-glass">
+                                <i class="bi bi-download me-1"></i> Download
+                            </a>
+                            <button type="button" class="btn-close" @onclick="ClosePreview"></button>
+                        </div>
+                    </div>
+                    <div class="modal-body">
+                        @if (previewEntry.IsImage)
+                        {
+                            <div class="text-center">
+                                <img src="@previewEntry.WebUrl" class="img-fluid rounded" style="max-height: 75vh;" alt="@previewEntry.Name" />
+                            </div>
+                        }
+                        else if (previewEntry.IsPdf)
+                        {
+                            <iframe src="@previewEntry.WebUrl"
+                                    style="width: 100%; height: 75vh; border: none; border-radius: 8px; background: #ffffff;"
+                                    title="@previewEntry.Name">
+                            </iframe>
+                        }
+                        else if (previewTextContent != null)
+                        {
+                            <pre class="m-0 p-3 bg-light font-monospace rounded"
+                                 style="max-height: 72vh; overflow: auto; font-size: 0.92rem; line-height: 1.5; white-space: pre-wrap;"><code>@previewTextContent</code></pre>
+                        }
+                        else
+                        {
+                            <div class="py-5 text-center">
+                                <p class="mb-3">Inline preview is not available for this binary file format.</p>
+                                <a href="@previewEntry.WebUrl" download="@previewEntry.Name" class="btn btn-purple-glass">
+                                    <i class="bi bi-download me-1"></i> Download @previewEntry.Name
+                                </a>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private string userRootPhysicalPath = string.Empty;
+    private string userRootWebPath = string.Empty;
+    private string currentSubPath = string.Empty;
+    private string newFolderName = string.Empty;
+    private string? statusMessage;
+    private string? errorMessage;
+
+    private WorkspaceEntryItem? previewEntry;
+    private string? previewTextContent;
+
+    private List<WorkspaceEntryItem> entries = new();
+
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"
+    };
+
+    private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".txt", ".md", ".csv", ".json", ".xml", ".yml", ".yaml", ".cs", ".razor",
+        ".js", ".ts", ".css", ".html", ".sql", ".py", ".log", ".ini", ".config"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "default-user";
+
+        userRootPhysicalPath = Path.Combine(Env.WebRootPath, "user-workspaces", userId);
+        userRootWebPath = $"/user-workspaces/{userId}";
+
+        Directory.CreateDirectory(userRootPhysicalPath);
+        RefreshEntries();
+    }
+
+    private string GetCurrentPhysicalDirectory()
+    {
+        if (string.IsNullOrEmpty(currentSubPath))
+            return userRootPhysicalPath;
+
+        var safeParts = currentSubPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return Path.Combine(new[] { userRootPhysicalPath }.Concat(safeParts).ToArray());
+    }
+
+    private void RefreshEntries()
+    {
+        entries.Clear();
+        var dir = GetCurrentPhysicalDirectory();
+        if (!Directory.Exists(dir)) return;
+
+        foreach (var subDir in Directory.GetDirectories(dir).OrderBy(d => d))
+        {
+            var info = new DirectoryInfo(subDir);
+            var rel = string.IsNullOrEmpty(currentSubPath) ? info.Name : $"{currentSubPath}/{info.Name}";
+            int childCount = info.GetFileSystemInfos().Length;
+            entries.Add(new WorkspaceEntryItem
+            {
+                Name = info.Name,
+                RelativePath = rel,
+                IsDirectory = true,
+                ChildCount = childCount,
+                ModifiedAt = info.LastWriteTime
+            });
+        }
+
+        foreach (var file in Directory.GetFiles(dir).OrderBy(f => f))
+        {
+            var info = new FileInfo(file);
+            var rel = string.IsNullOrEmpty(currentSubPath) ? info.Name : $"{currentSubPath}/{info.Name}";
+            entries.Add(new WorkspaceEntryItem
+            {
+                Name = info.Name,
+                RelativePath = rel,
+                WebUrl = $"{userRootWebPath}/{rel}",
+                PhysicalPath = file,
+                IsDirectory = false,
+                IsImage = ImageExtensions.Contains(info.Extension),
+                IsPdf = string.Equals(info.Extension, ".pdf", StringComparison.OrdinalIgnoreCase),
+                IsText = TextExtensions.Contains(info.Extension),
+                SizeBytes = info.Length,
+                ModifiedAt = info.LastWriteTime
+            });
+        }
+    }
+
+    private async Task HandleFilesUpload(InputFileChangeEventArgs e)
+    {
+        statusMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            var targetDir = GetCurrentPhysicalDirectory();
+            Directory.CreateDirectory(targetDir);
+
+            int count = 0;
+            foreach (var file in e.GetMultipleFiles(50))
+            {
+                var safeFileName = Path.GetFileName(file.Name);
+                var destination = Path.Combine(targetDir, safeFileName);
+
+                await using var stream = file.OpenReadStream(maxAllowedSize: 25 * 1024 * 1024);
+                await using var fs = new FileStream(destination, FileMode.Create);
+                await stream.CopyToAsync(fs);
+                count++;
+            }
+
+            statusMessage = $"{count} file(s) uploaded successfully.";
+            RefreshEntries();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Upload failed: {ex.Message}";
+        }
+    }
+
+    private async Task HandleFolderUpload()
+    {
+        statusMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            var result = await JS.InvokeAsync<FolderUploadResult>(
+                "collabSpaceFolderUpload.uploadSelectedFolder",
+                "folderPickerInput",
+                currentSubPath);
+
+            if (result.Ok)
+            {
+                statusMessage = $"Folder uploaded successfully ({result.Count} file(s)).";
+                RefreshEntries();
+            }
+            else
+            {
+                errorMessage = result.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Folder upload failed: {ex.Message}";
+        }
+    }
+
+    private async Task OpenPreview(WorkspaceEntryItem entry)
+    {
+        previewEntry = entry;
+        previewTextContent = null;
+
+        if (entry.IsText && File.Exists(entry.PhysicalPath))
+        {
+            try
+            {
+                var text = await File.ReadAllTextAsync(entry.PhysicalPath);
+                previewTextContent = text.Length > 200_000 ? text.Substring(0, 200_000) + "\n\n... [Truncated]" : text;
+            }
+            catch
+            {
+                previewTextContent = "Unable to read text content.";
+            }
+        }
+    }
+
+    private void ClosePreview()
+    {
+        previewEntry = null;
+        previewTextContent = null;
+    }
+
+    private void CreateFolder()
+    {
+        if (string.IsNullOrWhiteSpace(newFolderName)) return;
+
+        var cleanName = string.Join("_", newFolderName.Trim().Split(Path.GetInvalidFileNameChars()));
+        var target = Path.Combine(GetCurrentPhysicalDirectory(), cleanName);
+        Directory.CreateDirectory(target);
+        newFolderName = string.Empty;
+        statusMessage = $"Folder '{cleanName}' created.";
+        RefreshEntries();
+    }
+
+    private void NavigateToSubPath(string subPath)
+    {
+        currentSubPath = subPath;
+        RefreshEntries();
+    }
+
+    private void NavigateUp()
+    {
+        if (string.IsNullOrEmpty(currentSubPath)) return;
+        var idx = currentSubPath.LastIndexOf('/');
+        currentSubPath = idx > 0 ? currentSubPath.Substring(0, idx) : string.Empty;
+        RefreshEntries();
+    }
+
+    private void DeleteEntry(WorkspaceEntryItem entry)
+    {
+        var fullPath = Path.Combine(GetCurrentPhysicalDirectory(), entry.Name);
+        if (entry.IsDirectory && Directory.Exists(fullPath))
+        {
+            Directory.Delete(fullPath, recursive: true);
+        }
+        else if (!entry.IsDirectory && File.Exists(fullPath))
+        {
+            File.Delete(fullPath);
+        }
+        RefreshEntries();
+    }
+
+    private class FolderUploadResult
+    {
+        public bool Ok { get; set; }
+        public int Count { get; set; }
+        public string? Message { get; set; }
+    }
+
+    private class WorkspaceEntryItem
+    {
+        public string Name { get; set; } = string.Empty;
+        public string RelativePath { get; set; } = string.Empty;
+        public string WebUrl { get; set; } = string.Empty;
+        public string PhysicalPath { get; set; } = string.Empty;
+        public bool IsDirectory { get; set; }
+        public int ChildCount { get; set; }
+        public bool IsImage { get; set; }
+        public bool IsPdf { get; set; }
+        public bool IsText { get; set; }
+        public long SizeBytes { get; set; }
+        public DateTime ModifiedAt { get; set; }
+    }
+}

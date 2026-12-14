@@ -5,7 +5,6 @@ html, body {
 a, .btn-link {
     color: #006bb7;
 }
-
 .btn-primary {
     color: #fff;
     background-color: #1b6ec2;
@@ -86,15 +85,110 @@ html, body {
     min-height: 100vh;
 }
 
-    /* Headings & Paragraphs across all pages */
-    main h1, main h2, main h3, main h4, main h5, main h6,
-    main p, main label, main span, main div, main li {
-        color: #ffffff;
+    /* Standardized Typography matching Analytics page */
+    main h1, main h2 {
+        font-size: 2rem !important;
+        font-weight: 700 !important;
+        color: #ffffff !important;
+        letter-spacing: 0.05em;
+    }
+
+    main h3, main h4, main h5 {
+        font-size: 1.35rem !important;
+        font-weight: 600 !important;
+        color: #ffffff !important;
         letter-spacing: 0.045em;
     }
 
-    main .text-muted, main .text-black-50, main .text-dark {
-        color: rgba(255, 255, 255, 0.78) !important;
+    main h6 {
+        font-size: 1.12rem !important;
+        font-weight: 600 !important;
+        color: #ffffff !important;
+        letter-spacing: 0.045em;
+    }
+
+    main p, main label, main td, main th, main li {
+        font-size: 1.05rem;
+        color: #ffffff !important;
+        letter-spacing: 0.045em;
+    }
+
+    /* Sub-text everywhere: slightly smaller than body text, crisp & legible */
+    main small,
+    main .small,
+    main .text-muted,
+    main .text-black-50,
+    main .text-white-50,
+    main .analytics-subtitle {
+        font-size: 0.92rem !important;
+        color: rgba(255, 255, 255, 0.80) !important;
+        letter-spacing: 0.04em;
+    }
+
+    /* Global Translucent Purple Buttons (Back to User Workspace, Login/Register, Upload, etc.) */
+    main .btn-purple-glass,
+    .btn-purple-glass,
+    main .btn-outline-light,
+    main .btn-light {
+        background-color: rgba(164, 122, 214, 0.32) !important;
+        border: 1.5px solid rgba(225, 200, 255, 0.70) !important;
+        color: #ffffff !important;
+        font-weight: 600 !important;
+        padding: 0.5rem 1.1rem;
+        border-radius: 8px;
+        letter-spacing: 0.045em;
+        transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+        main .btn-purple-glass:hover,
+        .btn-purple-glass:hover,
+        main .btn-outline-light:hover,
+        main .btn-light:hover,
+        main .btn-purple-glass:focus,
+        .btn-purple-glass:focus,
+        main .btn-outline-light:focus,
+        main .btn-light:focus {
+            background-color: rgba(196, 158, 245, 0.52) !important;
+            border-color: #ffffff !important;
+            color: #ffffff !important;
+            transform: translateY(-1px);
+        }
+
+    /* Replace Bright Yellow Badges & Buttons with High-Contrast Purple + White Text */
+    main .badge.bg-warning,
+    main .bg-warning {
+        background-color: rgba(155, 105, 225, 0.55) !important;
+        border: 1px solid rgba(235, 215, 255, 0.75) !important;
+        color: #ffffff !important;
+        font-size: 0.92rem !important;
+        font-weight: 600 !important;
+        padding: 0.4em 0.75em;
+        letter-spacing: 0.045em;
+    }
+
+    main .btn-warning {
+        background-color: rgba(155, 105, 225, 0.55) !important;
+        border: 1px solid rgba(235, 215, 255, 0.75) !important;
+        color: #ffffff !important;
+        font-size: 0.98rem !important;
+        font-weight: 600 !important;
+    }
+
+        main .btn-warning:hover {
+            background-color: rgba(186, 148, 232, 0.72) !important;
+            color: #ffffff !important;
+        }
+
+    /* Other Badges (bg-info, bg-secondary, bg-light) -> Uniform High-Contrast White Text */
+    main .badge.bg-info,
+    main .badge.bg-secondary,
+    main .badge.bg-light {
+        background-color: rgba(255, 255, 255, 0.18) !important;
+        border: 1px solid rgba(255, 255, 255, 0.35) !important;
+        color: #ffffff !important;
+        font-size: 0.9rem !important;
+        font-weight: 600 !important;
+        padding: 0.38em 0.7em;
     }
 
     /* Translucent Lighter Purple Cards & Panels */
@@ -110,6 +204,7 @@ html, body {
         background-color: rgba(186, 148, 232, 0.32) !important;
         border-bottom: 1px solid rgba(210, 180, 245, 0.35) !important;
         color: #ffffff !important;
+        font-size: 1.1rem;
         font-weight: 600;
     }
 
@@ -122,7 +217,7 @@ html, body {
     }
 
     main .list-group-item-action:hover {
-        background-color: rgba(186, 148, 232, 0.35) !important;
+        background-color: rgba(186, 148, 232, 0.36) !important;
         color: #ffffff !important;
     }
 
@@ -145,11 +240,13 @@ html, body {
         main .table-light {
             background-color: rgba(188, 152, 234, 0.34) !important;
             color: #ffffff !important;
+            font-size: 1.05rem !important;
             border-bottom: 1px solid rgba(255, 255, 255, 0.3) !important;
         }
 
         main .table tbody td {
             color: #ffffff !important;
+            font-size: 1.02rem !important;
             border-bottom: 1px solid rgba(255, 255, 255, 0.16) !important;
         }
 
@@ -159,12 +256,13 @@ html, body {
     }
 
         main .nav-tabs .nav-link {
-            color: rgba(255, 255, 255, 0.8) !important;
+            color: rgba(255, 255, 255, 0.85) !important;
+            font-size: 1.05rem;
             letter-spacing: 0.045em;
         }
 
             main .nav-tabs .nav-link.active {
-                background-color: rgba(186, 148, 232, 0.4) !important;
+                background-color: rgba(186, 148, 232, 0.42) !important;
                 border-color: rgba(235, 215, 255, 0.65) !important;
                 color: #ffffff !important;
             }
@@ -179,7 +277,7 @@ html, body {
         background-color: rgba(255, 255, 255, 0.14) !important;
         border: 1px solid rgba(220, 195, 250, 0.45) !important;
         color: #ffffff !important;
-        font-size: 1rem;
+        font-size: 1.02rem;
         letter-spacing: 0.04em;
     }
 
@@ -189,7 +287,7 @@ html, body {
 
         main .form-control:focus,
         main .form-select:focus {
-            background-color: rgba(255, 255, 255, 0.2) !important;
+            background-color: rgba(255, 255, 255, 0.22) !important;
             border-color: #d8b4fe !important;
             box-shadow: 0 0 0 0.2rem rgba(216, 180, 254, 0.25) !important;
             color: #ffffff !important;
@@ -199,6 +297,13 @@ html, body {
             background-color: #24124d;
             color: #ffffff;
         }
+
+    /* Alerts */
+    main .alert-warning {
+        background-color: rgba(164, 122, 214, 0.30) !important;
+        border: 1px solid rgba(225, 200, 255, 0.55) !important;
+        color: #ffffff !important;
+    }
 
     /* Modals */
     main .modal-content {
@@ -222,7 +327,7 @@ html, body {
         color: #f3e8ff !important;
     }
 
-/* Top Navbar Bar (if present in MainLayout) */
+/* Top Navbar Bar */
 .top-row {
     background: linear-gradient(90deg, #0b1e59 0%, #24124d 100%) !important;
     border-bottom: 1px solid rgba(210, 180, 245, 0.28) !important;
@@ -231,5 +336,45 @@ html, body {
 
     .top-row a, .top-row span, .top-row div {
         color: #ffffff !important;
+        font-size: 1rem;
         letter-spacing: 0.045em;
+    }
+
+/* =========================================================
+   HIGH-CONTRAST ACTION BUTTONS (Remove, Delete, Manage Roles)
+   ========================================================= */
+main .btn-outline-danger,
+main .btn-danger-purple {
+    background-color: rgba(186, 148, 232, 0.34) !important;
+    border: 1.5px solid #facc15 !important;
+    color: #ff6b6b !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.04em;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+    main .btn-outline-danger:hover,
+    main .btn-danger-purple:hover {
+        background-color: rgba(204, 172, 242, 0.52) !important;
+        border-color: #fde047 !important;
+        color: #ff8787 !important;
+        transform: translateY(-1px);
+    }
+
+main .btn-outline-primary,
+main .btn-primary-purple {
+    background-color: rgba(186, 148, 232, 0.34) !important;
+    border: 1.5px solid #facc15 !important;
+    color: #7dd3fc !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.04em;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+    main .btn-outline-primary:hover,
+    main .btn-primary-purple:hover {
+        background-color: rgba(204, 172, 242, 0.52) !important;
+        border-color: #fde047 !important;
+        color: #bae6fd !important;
+        transform: translateY(-1px);
     }

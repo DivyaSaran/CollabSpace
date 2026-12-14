@@ -125,6 +125,11 @@
                     <i class="bi bi-kanban-fill"></i>
                     <div class="nav-square-title">Workspaces</div>
                 </div>
+                <!-- User Workspace: All authenticated users -->
+                <div class="nav-square" @onclick='() => NavManager.NavigateTo("/user-workspace")'>
+                    <i class="bi bi-person-workspace"></i>
+                    <div class="nav-square-title">User Workspace</div>
+                </div>
 
                 <!-- Analytics: All authenticated users -->
                 <div class="nav-square" @onclick='() => NavManager.NavigateTo("/analytics")'>

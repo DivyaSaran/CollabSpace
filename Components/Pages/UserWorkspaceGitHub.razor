@@ -1,0 +1,417 @@
+﻿@page "/user-workspace/github"
+@attribute [Authorize]
+@using System.Net.Http.Json
+@using System.Text.Json.Serialization
+@using CollabSpace.DTOs
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthStateProvider
+@inject CollabSpace.Services.IGitRepositoryService GitService
+@inject NavigationManager NavManager
+
+<PageTitle>CollabSpace - Git Repository</PageTitle>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">Git Repository</h2>
+            <p class="text-muted mb-0">
+                Owner: <strong>@repoOwner</strong> &bull; Select a repository and branch to explore files.
+            </p>
+        </div>
+        <button class="btn btn-purple-glass text-white" @onclick='() => NavManager.NavigateTo("/user-workspace")'>
+            <i class="bi bi-arrow-left me-1"></i> Back to User Workspace
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(gitError))
+    {
+        <div class="alert alert-danger py-2 small">@gitError</div>
+    }
+
+    <div class="row g-4">
+        <!-- Left Column: Repositories List -->
+        <div class="col-md-4">
+            <div class="card shadow-sm h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-github me-2"></i> Repositories (@repoOwner)</span>
+                    <span class="badge bg-secondary">@repositories.Count</span>
+                </div>
+                <div class="card-body p-0" style="max-height: 65vh; overflow-y: auto;">
+                    @if (isLoadingRepos)
+                    {
+                        <div class="p-3 text-muted"><em>Loading repositories for @repoOwner...</em></div>
+                    }
+                    else if (!repositories.Any())
+                    {
+                        <div class="p-3 text-muted">No repositories found for @repoOwner.</div>
+                    }
+                    else
+                    {
+                        <div class="list-group list-group-flush">
+                            @foreach (var repo in repositories)
+                            {
+                                var isSelected = selectedRepo?.Name == repo.Name;
+                                <button type="button"
+                                        class="list-group-item list-group-item-action @(isSelected ? "active" : "")"
+                                        @onclick="() => SelectRepository(repo)">
+                                    <div class="fw-bold">@repo.Name</div>
+                                    <small class="text-muted d-block">Default branch: @(repo.DefaultBranch ?? "main")</small>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Branches + Directory Explorer + Code Viewer -->
+        <div class="col-md-8">
+            @if (selectedRepo == null)
+            {
+                <div class="card shadow-sm p-5 text-center">
+                    <p class="mb-0 text-muted">Click a repository on the left to view its branches and files.</p>
+                </div>
+            }
+            else
+            {
+                <!-- Branches Selector Bar -->
+                <div class="card shadow-sm mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-git me-2"></i> Branches — @selectedRepo.Name</span>
+                        <span class="badge bg-info">@selectedBranch</span>
+                    </div>
+                    <div class="card-body d-flex flex-wrap gap-2">
+                        @if (isLoadingBranches)
+                        {
+                            <span class="text-muted small"><em>Loading branches...</em></span>
+                        }
+                        else
+                        {
+                            @foreach (var branch in branches)
+                            {
+                                var isBranchActive = branch == selectedBranch;
+                                <button type="button"
+                                        class="btn btn-sm @(isBranchActive ? "btn-purple-glass fw-bold" : "btn-outline-light")"
+                                        @onclick="() => SelectBranch(branch)">
+                                    <i class="bi bi-diagram-2 me-1"></i> @branch
+                                </button>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <!-- Directory Explorer (mirrors Inbuilt Repository) -->
+                <div class="card mb-3 border shadow-sm">
+                    <div class="card-header d-flex justify-content-between align-items-center py-2">
+                        <span class="small fw-bold"><i class="bi bi-folder2-open me-1"></i> Directory Explorer</span>
+                        <nav aria-label="breadcrumb">
+                            <ol class="breadcrumb small mb-0">
+                                <li class="breadcrumb-item">
+                                    <button class="btn btn-link btn-sm p-0 text-decoration-none text-white"
+                                            @onclick='() => NavigateToDir("")'>
+                                        root
+                                    </button>
+                                </li>
+                                @if (!string.IsNullOrEmpty(currentGitPath))
+                                {
+                                    var segments = currentGitPath.Split('/');
+                                    var accumulated = "";
+                                    @for (int i = 0; i < segments.Length; i++)
+                                    {
+                                        var seg = segments[i];
+                                        accumulated = string.IsNullOrEmpty(accumulated) ? seg : $"{accumulated}/{seg}";
+                                        var pathTarget = accumulated;
+                                        <li class="breadcrumb-item">
+                                            @if (i == segments.Length - 1)
+                                            {
+                                                <span>@seg</span>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-link btn-sm p-0 text-decoration-none text-white"
+                                                        @onclick="() => NavigateToDir(pathTarget)">
+                                                    @seg
+                                                </button>
+                                            }
+                                        </li>
+                                    }
+                                }
+                            </ol>
+                        </nav>
+                    </div>
+
+                    <div class="card-body p-0" style="max-height: 260px; overflow-y: auto;">
+                        @if (isGitLoading)
+                        {
+                            <div class="p-3 text-muted"><em>Fetching repository contents...</em></div>
+                        }
+                        else if (gitFiles != null && gitFiles.Any())
+                        {
+                            <div class="list-group list-group-flush small">
+                                @if (!string.IsNullOrEmpty(currentGitPath))
+                                {
+                                    <button class="list-group-item list-group-item-action py-1" @onclick="NavigateUp">
+                                        <i class="bi bi-arrow-up-circle me-1"></i> .. (Back)
+                                    </button>
+                                }
+                                @foreach (var item in gitFiles)
+                                {
+                                    if (item.Type == "dir")
+                                    {
+                                        <button class="list-group-item list-group-item-action py-1 d-flex justify-content-between align-items-center"
+                                                @onclick="() => NavigateToDir(item.Path)">
+                                            <span><i class="bi bi-folder-fill me-2" style="color: #e9d5ff;"></i><strong>@item.Name</strong></span>
+                                            <span class="text-muted">folder</span>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        var isCurrent = selectedFile?.Path == item.Path;
+                                        <button class="list-group-item list-group-item-action py-1 d-flex justify-content-between align-items-center @(isCurrent ? "active" : "")"
+                                                @onclick="() => ViewFileInbuilt(item)">
+                                            <span><i class="bi bi-file-earmark-code me-2"></i>@item.Name</span>
+                                            <span class="text-muted">@($"{item.Size / 1024.0:F1} KB")</span>
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="p-3 text-muted text-center">No files found in this branch.</div>
+                        }
+                    </div>
+                </div>
+
+                <!-- File Content Viewer -->
+                @if (isFileLoading)
+                {
+                    <div class="p-3 text-center text-muted border rounded">
+                        <em>Loading file contents...</em>
+                    </div>
+                }
+                else if (selectedFile != null && selectedFileContent != null)
+                {
+                    <div class="card shadow-sm border mt-3" style="width: 100%; overflow: hidden;">
+                        <div class="card-header d-flex justify-content-between align-items-center py-2">
+                            <span class="small font-monospace text-truncate me-2" title="@selectedFile.Path">
+                                <i class="bi bi-file-text me-1"></i> @selectedFile.Path
+                            </span>
+                            <div class="flex-shrink-0">
+                                <span class="badge bg-secondary me-2">@($"{selectedFile.Size / 1024.0:F1} KB")</span>
+                                <button class="btn btn-sm btn-outline-light py-0 px-2" @onclick="CloseFileViewer">
+                                    Close
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body p-0" style="max-height: 380px; overflow-x: auto; overflow-y: auto;">
+                            <pre class="m-0 p-3 bg-light font-monospace"
+                                 style="font-size: 0.9rem; line-height: 1.5; white-space: pre; display: block; width: max-content; min-width: 100%;">
+<code>@selectedFileContent</code>
+                            </pre>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // Default Owner set to DivyaSaran as requested
+    private string repoOwner = "DivyaSaran";
+
+    private bool isLoadingRepos = true;
+    private bool isLoadingBranches = false;
+    private bool isGitLoading = false;
+    private bool isFileLoading = false;
+    private string? gitError;
+
+    private List<GitHubRepoItem> repositories = new();
+    private GitHubRepoItem? selectedRepo;
+    private List<string> branches = new();
+    private string selectedBranch = "main";
+    private string currentGitPath = string.Empty;
+    private List<GitItemDto>? gitFiles;
+
+    private GitItemDto? selectedFile;
+    private string? selectedFileContent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRepositoriesAsync();
+    }
+
+    private async Task LoadRepositoriesAsync()
+    {
+        isLoadingRepos = true;
+        gitError = null;
+
+        try
+        {
+            using var http = new HttpClient();
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("CollabSpaceApp");
+
+            var repos = await http.GetFromJsonAsync<List<GitHubRepoItem>>(
+                $"https://api.github.com/users/{Uri.EscapeDataString(repoOwner)}/repos?per_page=100&sort=updated");
+
+            repositories = repos ?? new List<GitHubRepoItem>();
+
+            if (repositories.Any())
+            {
+                await SelectRepository(repositories.First());
+            }
+        }
+        catch (Exception ex)
+        {
+            gitError = $"Could not load repositories for '{repoOwner}': {ex.Message}";
+        }
+        finally
+        {
+            isLoadingRepos = false;
+        }
+    }
+
+    private async Task SelectRepository(GitHubRepoItem repo)
+    {
+        selectedRepo = repo;
+        selectedBranch = string.IsNullOrWhiteSpace(repo.DefaultBranch) ? "main" : repo.DefaultBranch;
+        currentGitPath = string.Empty;
+        CloseFileViewer();
+
+        isLoadingBranches = true;
+        branches.Clear();
+
+        try
+        {
+            using var http = new HttpClient();
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("CollabSpaceApp");
+
+            var branchItems = await http.GetFromJsonAsync<List<GitHubBranchItem>>(
+                $"https://api.github.com/repos/{Uri.EscapeDataString(repoOwner)}/{Uri.EscapeDataString(repo.Name)}/branches");
+
+            branches = branchItems?.Select(b => b.Name).ToList() ?? new List<string> { selectedBranch };
+        }
+        catch
+        {
+            branches = new List<string> { selectedBranch };
+        }
+        finally
+        {
+            isLoadingBranches = false;
+        }
+
+        await LoadRepoFiles("");
+    }
+
+    private async Task SelectBranch(string branch)
+    {
+        selectedBranch = branch;
+        currentGitPath = string.Empty;
+        CloseFileViewer();
+        await LoadRepoFiles("");
+    }
+
+    private async Task LoadRepoFiles(string path)
+    {
+        if (selectedRepo == null) return;
+
+        isGitLoading = true;
+        gitError = null;
+        currentGitPath = path;
+
+        try
+        {
+            var (succeeded, items, error) = await GitService.GetRepositoryContentsAsync(
+                repoOwner,
+                selectedRepo.Name,
+                path,
+                selectedBranch);
+
+            if (succeeded)
+            {
+                gitFiles = items.ToList();
+            }
+            else
+            {
+                gitError = error;
+                gitFiles = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            gitError = $"Failed to fetch files: {ex.Message}";
+        }
+        finally
+        {
+            isGitLoading = false;
+        }
+    }
+
+    private async Task ViewFileInbuilt(GitItemDto item)
+    {
+        if (selectedRepo == null) return;
+
+        selectedFile = item;
+        isFileLoading = true;
+        selectedFileContent = null;
+        gitError = null;
+
+        try
+        {
+            var (succeeded, content, error) = await GitService.GetFileContentAsync(
+                repoOwner,
+                selectedRepo.Name,
+                item.Path,
+                selectedBranch);
+
+            if (succeeded)
+            {
+                selectedFileContent = content;
+            }
+            else
+            {
+                gitError = error;
+            }
+        }
+        catch (Exception ex)
+        {
+            gitError = $"Error opening file: {ex.Message}";
+        }
+        finally
+        {
+            isFileLoading = false;
+        }
+    }
+
+    private void CloseFileViewer()
+    {
+        selectedFile = null;
+        selectedFileContent = null;
+    }
+
+    private async Task NavigateToDir(string path) => await LoadRepoFiles(path);
+
+    private async Task NavigateUp()
+    {
+        if (string.IsNullOrEmpty(currentGitPath)) return;
+        var lastSlash = currentGitPath.LastIndexOf('/');
+        var parentPath = lastSlash > 0 ? currentGitPath.Substring(0, lastSlash) : "";
+        await LoadRepoFiles(parentPath);
+    }
+
+    private class GitHubRepoItem
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [JsonPropertyName("default_branch")]
+        public string? DefaultBranch { get; set; }
+    }
+
+    private class GitHubBranchItem
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
+    }
+}

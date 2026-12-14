@@ -54,7 +54,7 @@
                         <li class="list-group-item d-flex justify-content-between align-items-center py-3">
                             <div>
                                 <h6 class="mb-1 fw-bold">@invite.WorkspaceName</h6>
-                                <p class="mb-0 text-muted small">Invited by: <strong>@invite.SenderName</strong> • Received: @invite.SentAt.ToShortDateString()</p>
+                                <p class="mb-0 text-muted small">Invited by: <strong>@invite.SenderName</strong> &bull; Received: @invite.SentAt.ToShortDateString()</p>
                             </div>
                             <div>
                                 <button class="btn btn-sm btn-success me-2" @onclick="() => RespondToInvite(invite.Id, true)">
@@ -71,6 +71,55 @@
         </div>
     }
 
+    <!-- 2. Pending Ownership Transfer Requests Received by User -->
+    @if (incomingOwnershipRequests != null && incomingOwnershipRequests.Any())
+    {
+        <div class="card mb-4 shadow-sm">
+            <div class="card-header fw-bold">
+                <i class="bi bi-shield-check me-1"></i> Pending Ownership Transfer Requests
+            </div>
+            <div class="card-body p-0">
+                <ul class="list-group list-group-flush">
+                    @foreach (var req in incomingOwnershipRequests)
+                    {
+                        <li class="list-group-item d-flex justify-content-between align-items-center py-3 flex-wrap gap-2">
+                            <div>
+                                <h6 class="mb-1 fw-bold">@req.WorkspaceName</h6>
+                                <p class="mb-0 small">
+                                    <strong>@req.FromUserName</strong> requested to transfer
+                                    <strong>@(req.TransferMode == "Continue" ? "Shared ownership (Continue)" : "Full ownership (Remove)")</strong> to you.
+                                </p>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-sm btn-success fw-semibold"
+                                        @onclick="() => RespondToOwnershipTransfer(req.Id, true)">
+                                    Accept Ownership
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => RespondToOwnershipTransfer(req.Id, false)">
+                                    Reject
+                                </button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </div>
+    }
+
+    <!-- 3. Rejection Notices for Original Owner -->
+    @if (ownershipRejectionNotices != null && ownershipRejectionNotices.Any())
+    {
+        @foreach (var notice in ownershipRejectionNotices)
+        {
+            <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                <i class="bi bi-info-circle-fill me-2"></i>
+                <strong>@notice.WorkspaceName:</strong> @notice.SenderNotice
+                <button type="button" class="btn-close" @onclick="() => DismissOwnershipNotice(notice.Id)"></button>
+            </div>
+        }
+    }
+
     <!-- Main Workspace Layout -->
     <div class="row">
         <!-- Left Column: Full width until a workspace is selected -->
@@ -80,7 +129,7 @@
                     <span class="fw-semibold">Workspaces</span>
                     @if (isGlobalAdmin)
                     {
-                        <span class="badge bg-warning text-dark">Admin (All Workspaces)</span>
+                        <span class="badge bg-warning">Admin (All Workspaces)</span>
                     }
                 </div>
                 <div class="card-body p-0">
@@ -104,7 +153,7 @@
                                         @onclick="() => SelectWorkspace(ws)">
                                     <div class="d-flex w-100 justify-content-between align-items-center">
                                         <h6 class="mb-1 fw-bold">@ws.Name</h6>
-                                        <span class="badge @(ws.CurrentUserRole == "WorkspaceManager" ? "bg-warning text-dark" : ws.CurrentUserRole == "Member" ? "bg-info text-dark" : "bg-secondary")">
+                                        <span class="badge @(ws.CurrentUserRole == "Workspace Manager" ? "bg-warning" : ws.CurrentUserRole == "Member" ? "bg-info" : "bg-secondary")">
                                             @ws.CurrentUserRole
                                         </span>
                                     </div>
@@ -122,7 +171,8 @@
         <!-- Right Column: Visible ONLY when a workspace is selected -->
         @if (selectedWorkspace != null)
         {
-            var isManagerOrAdmin = selectedWorkspace.CurrentUserRole == "WorkspaceManager" || isGlobalAdmin;
+            var isCurrentWorkspaceManager = selectedWorkspace.CurrentUserRole is "Workspace Manager" or "Shared owner";
+            var isManagerOrAdmin = isCurrentWorkspaceManager || isGlobalAdmin;
             var isNonMember = selectedWorkspace.CurrentUserRole == "None";
 
             <div class="col-md-7 mb-3">
@@ -136,7 +186,7 @@
                         <div class="d-flex align-items-center gap-2">
                             @if (isManagerOrAdmin)
                             {
-                                <button class="btn btn-sm btn-warning text-dark fw-semibold" @onclick="() => showInviteModal = true">
+                                <button class="btn btn-sm btn-warning fw-semibold" @onclick="() => showInviteModal = true">
                                     <i class="bi bi-person-plus-fill me-1"></i> Invite Member
                                 </button>
                             }
@@ -209,6 +259,28 @@
                                 </div>
                             }
 
+                            <!-- Transfer Ownership Confirmation Bar (shown when Workspace Manager clicks Transfer Ownership) -->
+                            @if (isTransferMode && isCurrentWorkspaceManager)
+                            {
+                                <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                                    <div>
+                                        <i class="bi bi-arrow-left-right me-1"></i>
+                                        <strong>Select a team member</strong> using the checkbox below to transfer Workspace Manager ownership.
+                                    </div>
+                                    <div class="d-flex gap-2">
+                                        <button class="btn btn-sm btn-success fw-semibold"
+                                                disabled="@string.IsNullOrEmpty(selectedNewManagerUserId)"
+                                                @onclick="ConfirmTransferOwnership">
+                                            OK
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-light"
+                                                @onclick="CancelTransferOwnership">
+                                            Cancel
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+
                             <!-- Active Members Table -->
                             <h6 class="fw-bold mb-3">Active Workspace Members</h6>
                             @if (workspaceMembers == null)
@@ -225,6 +297,10 @@
                                     <table class="table table-sm table-hover align-middle mb-0">
                                         <thead class="table-light">
                                             <tr>
+                                                @if (isTransferMode && isCurrentWorkspaceManager)
+                                                {
+                                                    <th style="width: 42px;">Select</th>
+                                                }
                                                 <th>Name</th>
                                                 <th>Email</th>
                                                 <th>Role</th>
@@ -238,19 +314,47 @@
                                         <tbody>
                                             @foreach (var member in workspaceMembers)
                                             {
+                                                var isRowWorkspaceManager = member.WorkspaceRole == "Workspace Manager" || member.WorkspaceRole == "Shared owner";
+                                                var canClickTransfer = isRowWorkspaceManager && member.UserId == currentUserId;
+
                                                 <tr>
+                                                    @if (isTransferMode && isCurrentWorkspaceManager)
+                                                    {
+                                                        <td>
+                                                            @if (!isRowWorkspaceManager)
+                                                            {
+                                                                <input type="checkbox"
+                                                                       class="form-check-input"
+                                                                       checked="@(selectedNewManagerUserId == member.UserId)"
+                                                                       @onchange="() => ToggleNewManagerSelection(member.UserId)" />
+                                                            }
+                                                        </td>
+                                                    }
                                                     <td class="fw-semibold">@member.Name</td>
                                                     <td>@member.Email</td>
                                                     <td>
-                                                        <span class="badge @(member.WorkspaceRole == "WorkspaceManager" ? "bg-warning text-dark" : "bg-light text-dark border")">
-                                                            @member.WorkspaceRole
-                                                        </span>
+                                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                                            <span class="badge @(isRowWorkspaceManager ? "bg-warning" : "bg-secondary")">
+                                                                @(isRowWorkspaceManager ? "Workspace Manager" : member.WorkspaceRole)
+                                                            </span>
+
+                                                            @if (isRowWorkspaceManager)
+                                                            {
+                                                                <button type="button"
+                                                                        class="btn btn-sm @(canClickTransfer ? "btn-purple-glass" : "btn-outline-light opacity-50") py-0 px-2"
+                                                                        disabled="@(!canClickTransfer)"
+                                                                        title="@(canClickTransfer ? "Transfer Workspace Manager ownership to another member" : "Only the current Workspace Manager can transfer ownership")"
+                                                                        @onclick="StartTransferOwnership">
+                                                                    Transfer ownership
+                                                                </button>
+                                                            }
+                                                        </div>
                                                     </td>
                                                     <td class="small text-muted">@member.JoinedAt.ToShortDateString()</td>
                                                     @if (isManagerOrAdmin)
                                                     {
                                                         <td class="text-end">
-                                                            @if (member.UserId != currentUserId && member.WorkspaceRole != "WorkspaceManager")
+                                                            @if (member.UserId != currentUserId && !isRowWorkspaceManager)
                                                             {
                                                                 <button class="btn btn-sm btn-outline-danger py-0 px-2"
                                                                         @onclick="() => DeleteMember(member.UserId)">
@@ -352,18 +456,18 @@
                                                     <td>
                                                         @if (item.Type == "dir")
                                                         {
-                                                            <button class="btn btn-link btn-sm p-0 text-decoration-none fw-bold text-dark"
+                                                            <button class="btn btn-link btn-sm p-0 text-decoration-none fw-bold"
                                                                     @onclick="() => NavigateToDir(item.Path)">
                                                                 <i class="bi bi-folder-fill text-warning me-1"></i> @item.Name
                                                             </button>
                                                         }
                                                         else
                                                         {
-                                                            <span><i class="bi bi-file-earmark-code text-secondary me-1"></i> @item.Name</span>
+                                                            <span><i class="bi bi-file-earmark-code me-1"></i> @item.Name</span>
                                                         }
                                                     </td>
                                                     <td>
-                                                        <span class="badge @(item.Type == "dir" ? "bg-info text-dark" : "bg-light text-dark border")">
+                                                        <span class="badge @(item.Type == "dir" ? "bg-info" : "bg-secondary")">
                                                             @item.Type
                                                         </span>
                                                     </td>
@@ -373,7 +477,7 @@
                                                     <td class="text-end">
                                                         @if (!string.IsNullOrEmpty(item.HtmlUrl))
                                                         {
-                                                            <a href="@item.HtmlUrl" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-2" title="View on Git">
+                                                            <a href="@item.HtmlUrl" target="_blank" class="btn btn-sm btn-outline-light py-0 px-2" title="View on Git">
                                                                 <i class="bi bi-box-arrow-up-right"></i>
                                                             </a>
                                                         }
@@ -459,7 +563,7 @@
                                             <div class="list-group list-group-flush small">
                                                 @if (!string.IsNullOrEmpty(currentGitPath))
                                                 {
-                                                    <button class="list-group-item list-group-item-action py-1 text-primary" @onclick="NavigateUp">
+                                                    <button class="list-group-item list-group-item-action py-1" @onclick="NavigateUp">
                                                         <i class="bi bi-arrow-up-circle me-1"></i> .. (Back)
                                                     </button>
                                                 }
@@ -513,8 +617,8 @@
                                             </div>
                                         </div>
                                         <div class="card-body p-0" style="max-height: 380px; overflow-x: auto; overflow-y: auto;">
-                                            <pre class="m-0 p-3 bg-light text-dark font-monospace"
-                                                 style="font-size: 0.85rem; line-height: 1.5; white-space: pre; margin: 0; display: block; width: max-content; min-width: 100%;">
+                                            <pre class="m-0 p-3 bg-light font-monospace"
+                                                 style="font-size: 0.9rem; line-height: 1.5; white-space: pre; margin: 0; display: block; width: max-content; min-width: 100%;">
 <code>@selectedFileContent</code>
                                             </pre>
                                         </div>
@@ -582,18 +686,68 @@
     </div>
 }
 
+<!-- Modal: Ownership Transfer Mode ("Remove" vs "Continue") -->
+@if (showOwnershipChoiceModal)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.65);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Transfer Ownership</h5>
+                    <button type="button" class="btn-close" @onclick="() => showOwnershipChoiceModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-3">
+                        Please suggest how would you like to proceed with <strong>@currentOwnerDisplayName</strong>'s ownership?
+                    </p>
+                    <ul class="small mb-0">
+                        <li class="mb-2">
+                            <strong>Remove:</strong> Once <strong>@selectedTargetMemberName</strong> accepts, ownership transfers completely to them and you become a regular Member.
+                        </li>
+                        <li>
+                            <strong>Continue:</strong> Once <strong>@selectedTargetMemberName</strong> accepts, both you and <strong>@selectedTargetMemberName</strong> will act as <strong>Shared owner</strong>.
+                        </li>
+                    </ul>
+                </div>
+                <div class="modal-footer d-flex justify-content-between">
+                    <button type="button"
+                            class="btn btn-outline-danger fw-bold px-4"
+                            @onclick='() => SubmitOwnershipTransferChoice("Remove")'>
+                        Remove
+                    </button>
+                    <button type="button"
+                            class="btn btn-purple-glass fw-bold px-4"
+                            @onclick='() => SubmitOwnershipTransferChoice("Continue")'>
+                        Continue
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+
 @code {
     private List<WorkspaceDto>? workspaces;
     private WorkspaceDto? selectedWorkspace;
     private List<WorkspaceMemberDto>? workspaceMembers;
     private List<WorkspaceInviteDto>? myInvites;
     private List<WorkspaceAccessRequestDto>? pendingAccessRequests;
+    private List<WorkspaceOwnershipRequestDto>? incomingOwnershipRequests;
+    private List<WorkspaceOwnershipRequestDto>? ownershipRejectionNotices;
+    private bool showOwnershipChoiceModal = false;
+    private string currentOwnerDisplayName = string.Empty;
+    private string selectedTargetMemberName = string.Empty;
 
     private bool showCreateModal = false;
     private bool showInviteModal = false;
     private string newWsName = string.Empty;
     private string newWsDescription = string.Empty;
     private string inviteEmail = string.Empty;
+
+    // Transfer Ownership State
+    private bool isTransferMode = false;
+    private string? selectedNewManagerUserId;
 
     private string? currentUserId;
     private string currentUserEmail = "Unknown";
@@ -648,8 +802,9 @@
 
             var invites = await WorkspaceRepo.GetUserPendingInvitesAsync(currentUserId);
             myInvites = invites.ToList();
+            incomingOwnershipRequests = (await WorkspaceRepo.GetPendingOwnershipRequestsForUserAsync(currentUserId)).ToList();
+            ownershipRejectionNotices = (await WorkspaceRepo.GetUnreadOwnershipNoticesForSenderAsync(currentUserId)).ToList();
 
-            // Refresh currently selected workspace if one is already open; otherwise keep right panel hidden
             if (selectedWorkspace != null)
             {
                 var refreshed = workspaces.FirstOrDefault(w => w.Id == selectedWorkspace.Id);
@@ -681,6 +836,7 @@
             gitError = null;
             currentGitPath = string.Empty;
             CloseFileViewer();
+            CancelTransferOwnership();
         }
 
         try
@@ -688,7 +844,7 @@
             var members = await WorkspaceRepo.GetMembersAsync(ws.Id);
             workspaceMembers = members.ToList();
 
-            if (ws.CurrentUserRole == "WorkspaceManager" || isGlobalAdmin)
+            if (ws.CurrentUserRole == "Workspace Manager" || isGlobalAdmin)
             {
                 var requests = await WorkspaceRepo.GetPendingAccessRequestsForWorkspaceAsync(ws.Id);
                 pendingAccessRequests = requests.ToList();
@@ -714,8 +870,149 @@
         gitError = null;
         currentGitPath = string.Empty;
         CloseFileViewer();
+        CancelTransferOwnership();
     }
 
+    private void StartTransferOwnership()
+    {
+        if (selectedWorkspace?.CurrentUserRole != "Workspace Manager") return;
+        statusMessage = null;
+        errorMessage = null;
+        selectedNewManagerUserId = null;
+        isTransferMode = true;
+    }
+
+    private void CancelTransferOwnership()
+    {
+        isTransferMode = false;
+        selectedNewManagerUserId = null;
+    }
+
+    private void ToggleNewManagerSelection(string userId)
+    {
+        selectedNewManagerUserId = selectedNewManagerUserId == userId ? null : userId;
+    }
+
+    private void ConfirmTransferOwnership()
+    {
+        if (selectedWorkspace == null || string.IsNullOrEmpty(currentUserId) || string.IsNullOrEmpty(selectedNewManagerUserId))
+            return;
+
+        var currentOwner = workspaceMembers?.FirstOrDefault(m => m.UserId == currentUserId);
+        var targetMember = workspaceMembers?.FirstOrDefault(m => m.UserId == selectedNewManagerUserId);
+
+        currentOwnerDisplayName = currentOwner?.Name ?? currentUserEmail;
+        selectedTargetMemberName = targetMember?.Name ?? "Selected Member";
+        showOwnershipChoiceModal = true;
+    }
+
+    private async Task SubmitOwnershipTransferChoice(string transferMode)
+    {
+        if (selectedWorkspace == null || string.IsNullOrEmpty(currentUserId) || string.IsNullOrEmpty(selectedNewManagerUserId))
+            return;
+
+        showOwnershipChoiceModal = false;
+        statusMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            var (succeeded, msg) = await WorkspaceRepo.RequestOwnershipTransferAsync(
+                selectedWorkspace.Id,
+                currentUserId,
+                selectedNewManagerUserId,
+                transferMode);
+
+            if (succeeded)
+            {
+                statusMessage = msg;
+                CancelTransferOwnership();
+                await RecordAuditAsync("Transfer Ownership Request",
+                    $"Sent '{transferMode}' ownership request for '{selectedWorkspace.Name}' to {selectedTargetMemberName}.");
+            }
+            else
+            {
+                errorMessage = msg;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to send ownership transfer request: {ex.Message}";
+        }
+    }
+
+    private async Task RespondToOwnershipTransfer(int requestId, bool accept)
+    {
+        if (string.IsNullOrEmpty(currentUserId)) return;
+
+        statusMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            var (succeeded, msg, auditMsg) = await WorkspaceRepo.RespondToOwnershipRequestAsync(
+                requestId,
+                currentUserId,
+                accept);
+
+            if (succeeded)
+            {
+                statusMessage = msg;
+                await RecordAuditAsync(accept ? "Accept Ownership" : "Reject Ownership", auditMsg);
+                await LoadData();
+            }
+            else
+            {
+                errorMessage = msg;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error responding to ownership request: {ex.Message}";
+        }
+    }
+
+    private async Task DismissOwnershipNotice(int requestId)
+    {
+        if (string.IsNullOrEmpty(currentUserId)) return;
+        await WorkspaceRepo.DismissOwnershipNoticeAsync(requestId, currentUserId);
+        ownershipRejectionNotices?.RemoveAll(n => n.Id == requestId);
+    }
+
+    /**
+    private async Task ConfirmTransferOwnership()
+    {
+        if (selectedWorkspace == null || string.IsNullOrEmpty(currentUserId) || string.IsNullOrEmpty(selectedNewManagerUserId))
+            return;
+
+        statusMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            var (succeeded, msg, auditMsg) = await WorkspaceRepo.TransferOwnershipAsync(
+                selectedWorkspace.Id,
+                currentUserId,
+                selectedNewManagerUserId);
+
+            if (succeeded)
+            {
+                statusMessage = msg;
+                CancelTransferOwnership();
+                await RecordAuditAsync("Transfer Ownership", auditMsg);
+                await LoadData();
+            }
+            else
+            {
+                errorMessage = msg;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to transfer ownership: {ex.Message}";
+        }
+    }
+    **/
     private async Task CreateWorkspace()
     {
         if (string.IsNullOrWhiteSpace(newWsName) || string.IsNullOrEmpty(currentUserId)) return;
@@ -733,7 +1030,7 @@
 
             var created = await WorkspaceRepo.CreateWorkspaceAsync(createDto, currentUserId);
             await RecordAuditAsync("Create Workspace", $"Created workspace '{created.Name}' (ID: {created.Id}).");
-            statusMessage = "Workspace created successfully! You are the manager of this workspace.";
+            statusMessage = "Workspace created successfully! You are the Workspace Manager of this workspace.";
             showCreateModal = false;
             newWsName = string.Empty;
             newWsDescription = string.Empty;
@@ -876,10 +1173,10 @@
 
         try
         {
-            var isOwnerOrManager = selectedWorkspace.CurrentUserRole == "WorkspaceManager" || selectedWorkspace.OwnerId == currentUserId;
-            if (!isOwnerOrManager && isGlobalAdmin && selectedWorkspace.OwnerId != currentUserId)
+            var isCurrentManager = selectedWorkspace.CurrentUserRole == "Workspace Manager";
+            if (!isCurrentManager && isGlobalAdmin && selectedWorkspace.OwnerId != currentUserId)
             {
-                errorMessage = "Admins cannot remove members from workspaces owned by other users.";
+                errorMessage = "Admins cannot remove members from workspaces managed by other users.";
                 return;
             }
 

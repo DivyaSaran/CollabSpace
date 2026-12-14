@@ -21,6 +21,20 @@ namespace CollabSpace.Repositories
             _mapper = mapper;
         }
 
+        private static string NormalizeWorkspaceRole(string? role) =>
+           role switch
+           {
+              "WorkspaceAdmin" or "WorkspaceManager" or "Workspace Manager" => "Workspace Manager",
+              "SharedOwner" or "Shared owner" => "Shared owner",
+              _ => role ?? "None"
+           };
+
+        private static bool IsOwnerOrManagerRole(string? role)
+        {
+            var normalized = NormalizeWorkspaceRole(role);
+            return normalized is "Workspace Manager" or "Shared owner";
+        }
+
         public async Task<IEnumerable<WorkspaceDto>> GetUserWorkspacesAsync(string userId)
         {
             var memberships = await _context.WorkspaceMembers
@@ -32,7 +46,7 @@ namespace CollabSpace.Repositories
             return memberships.Select(wm =>
             {
                 var dto = _mapper.Map<WorkspaceDto>(wm.Workspace);
-                dto.CurrentUserRole = wm.WorkspaceRole;
+                dto.CurrentUserRole = NormalizeWorkspaceRole(wm.WorkspaceRole);
                 return dto;
             });
         }
@@ -48,7 +62,7 @@ namespace CollabSpace.Repositories
             {
                 var dto = _mapper.Map<WorkspaceDto>(w);
                 var membership = w.Members.FirstOrDefault(m => m.UserId == currentUserId);
-                dto.CurrentUserRole = membership?.WorkspaceRole ?? "None";
+                dto.CurrentUserRole = NormalizeWorkspaceRole(membership?.WorkspaceRole);
                 return dto;
             });
         }
@@ -69,25 +83,25 @@ namespace CollabSpace.Repositories
 
             var dto = _mapper.Map<WorkspaceDto>(ws);
             var membership = ws.Members.FirstOrDefault(m => m.UserId == currentUserId);
-            dto.CurrentUserRole = membership?.WorkspaceRole ?? "None";
+            dto.CurrentUserRole = NormalizeWorkspaceRole(membership?.WorkspaceRole);
             return dto;
         }
 
         public async Task<WorkspaceDto> CreateWorkspaceAsync(WorkspaceCreateDto dto, string ownerId)
         {
             var ws = _mapper.Map<Workspace>(dto);
-            ws.OwnerId = ownerId;
+            ws.OwnerId = ownerId; // Original creator — preserved even after ownership transfer
             ws.CreatedAt = DateTime.UtcNow;
 
             _context.Workspaces.Add(ws);
             await _context.SaveChangesAsync();
 
-            // Automatically set the workspace creator as WorkspaceManager
+            // Automatically set the workspace creator as Workspace Manager
             var member = new WorkspaceMember
             {
                 WorkspaceId = ws.Id,
                 UserId = ownerId,
-                WorkspaceRole = "WorkspaceManager",
+                WorkspaceRole = "Workspace Manager",
                 JoinedAt = DateTime.UtcNow
             };
 
@@ -95,7 +109,7 @@ namespace CollabSpace.Repositories
             await _context.SaveChangesAsync();
 
             var result = _mapper.Map<WorkspaceDto>(ws);
-            result.CurrentUserRole = "WorkspaceManager";
+            result.CurrentUserRole = "Workspace Manager";
             return result;
         }
 
@@ -128,7 +142,12 @@ namespace CollabSpace.Repositories
                 .Where(wm => wm.WorkspaceId == workspaceId)
                 .ToListAsync();
 
-            return _mapper.Map<IEnumerable<WorkspaceMemberDto>>(members);
+            var dtos = _mapper.Map<List<WorkspaceMemberDto>>(members);
+            foreach (var dto in dtos)
+            {
+                dto.WorkspaceRole = NormalizeWorkspaceRole(dto.WorkspaceRole);
+            }
+            return dtos;
         }
 
         public async Task<bool> AddMemberAsync(int workspaceId, string userId, string role)
@@ -142,7 +161,7 @@ namespace CollabSpace.Repositories
             {
                 WorkspaceId = workspaceId,
                 UserId = userId,
-                WorkspaceRole = role,
+                WorkspaceRole = NormalizeWorkspaceRole(role),
                 JoinedAt = DateTime.UtcNow
             });
 
@@ -157,7 +176,7 @@ namespace CollabSpace.Repositories
 
             if (member == null) return false;
 
-            member.WorkspaceRole = newRole;
+            member.WorkspaceRole = NormalizeWorkspaceRole(newRole);
             await _context.SaveChangesAsync();
             return true;
         }
@@ -180,19 +199,77 @@ namespace CollabSpace.Repositories
                 .AsNoTracking()
                 .FirstOrDefaultAsync(wm => wm.WorkspaceId == workspaceId && wm.UserId == userId);
 
-            return member?.WorkspaceRole;
+            return member == null ? null : NormalizeWorkspaceRole(member.WorkspaceRole);
+        }
+
+        public async Task<(bool Succeeded, string Message, string AuditMessage)> TransferOwnershipAsync(
+            int workspaceId,
+            string currentUserId,
+            string newManagerUserId)
+        {
+            var workspace = await _context.Workspaces
+                .Include(w => w.Members)
+                    .ThenInclude(m => m.User)
+                .FirstOrDefaultAsync(w => w.Id == workspaceId);
+
+            if (workspace == null)
+            {
+                return (false, "Workspace not found.", string.Empty);
+            }
+
+            var currentManagerMember = workspace.Members
+                .FirstOrDefault(m => NormalizeWorkspaceRole(m.WorkspaceRole) == "Workspace Manager");
+
+            if (currentManagerMember == null || currentManagerMember.UserId != currentUserId)
+            {
+                return (false, "Only the current Workspace Manager can transfer ownership.", string.Empty);
+            }
+
+            if (currentUserId == newManagerUserId)
+            {
+                return (false, "Please select a different team member to transfer ownership to.", string.Empty);
+            }
+
+            var targetMember = workspace.Members.FirstOrDefault(m => m.UserId == newManagerUserId);
+            if (targetMember == null)
+            {
+                return (false, "Selected user is not a member of this workspace.", string.Empty);
+            }
+
+            var creatorUser = await _context.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == workspace.OwnerId);
+
+            var creatorName = !string.IsNullOrWhiteSpace(creatorUser?.Name)
+                ? creatorUser.Name
+                : (creatorUser?.Email ?? "Unknown");
+
+            var previousManagerName = !string.IsNullOrWhiteSpace(currentManagerMember.User?.Name)
+                ? currentManagerMember.User.Name
+                : (currentManagerMember.User?.Email ?? "Unknown");
+
+            var newManagerName = !string.IsNullOrWhiteSpace(targetMember.User?.Name)
+                ? targetMember.User.Name
+                : (targetMember.User?.Email ?? "Unknown");
+
+            // Swap Workspace Manager role while keeping workspace.OwnerId unchanged for Analytics
+            currentManagerMember.WorkspaceRole = "Member";
+            targetMember.WorkspaceRole = "Workspace Manager";
+
+            await _context.SaveChangesAsync();
+
+            var auditMessage = $"{workspace.Name} created by {creatorName} was transferred ownership from {previousManagerName} to {newManagerName}";
+            return (true, $"Ownership transferred to {newManagerName}.", auditMessage);
         }
 
         public async Task<(bool Succeeded, string Message)> RequestWorkspaceAccessAsync(int workspaceId, string userId)
         {
-            // Check if workspace exists
             var workspaceExists = await _context.Workspaces.AnyAsync(w => w.Id == workspaceId);
             if (!workspaceExists)
             {
                 return (false, "Workspace not found.");
             }
 
-            // Check if user is already a member
             var isMember = await _context.WorkspaceMembers
                 .AnyAsync(wm => wm.WorkspaceId == workspaceId && wm.UserId == userId);
             if (isMember)
@@ -200,7 +277,6 @@ namespace CollabSpace.Repositories
                 return (false, "You are already a member of this workspace.");
             }
 
-            // Check if there is already an active pending request
             var existingRequest = await _context.WorkspaceAccessRequests
                 .AnyAsync(ar => ar.WorkspaceId == workspaceId && ar.RequesterUserId == userId && ar.Status == "Pending");
             if (existingRequest)
@@ -258,14 +334,11 @@ namespace CollabSpace.Repositories
                 return (false, "Access request not found or already processed.");
             }
 
-            // Verify reviewer is either the WorkspaceManager or a Global Admin
             var reviewerMembership = await _context.WorkspaceMembers
                 .FirstOrDefaultAsync(wm => wm.WorkspaceId == request.WorkspaceId && wm.UserId == reviewerUserId);
 
-            var isWorkspaceManager = reviewerMembership?.WorkspaceRole == "WorkspaceManager";
+            var canManageWorkspace = IsOwnerOrManagerRole(reviewerMembership?.WorkspaceRole);
 
-            // We can also allow global admins to approve (Requirement 2)
-            var reviewerUser = await _context.Users.FindAsync(reviewerUserId);
             var isGlobalAdmin = await (
                 from ur in _context.UserRoles
                 join r in _context.Roles on ur.RoleId equals r.Id
@@ -273,7 +346,7 @@ namespace CollabSpace.Repositories
                 select ur
                 ).AnyAsync();
 
-            if (!isWorkspaceManager && !isGlobalAdmin)
+            if (!canManageWorkspace && !isGlobalAdmin)
             {
                 return (false, "You do not have permission to review access requests for this workspace.");
             }
@@ -284,7 +357,6 @@ namespace CollabSpace.Repositories
 
             if (approve)
             {
-                // Add requester as a Member
                 _context.WorkspaceMembers.Add(new WorkspaceMember
                 {
                     WorkspaceId = request.WorkspaceId,
@@ -299,10 +371,10 @@ namespace CollabSpace.Repositories
         }
 
         public async Task<(bool Succeeded, string Message)> SendInviteAsync(
-    int workspaceId,
-    string senderUserId,
-    string receiverEmail,
-    bool isGlobalAdmin)
+            int workspaceId,
+            string senderUserId,
+            string receiverEmail,
+            bool isGlobalAdmin)
         {
             var workspace = await _context.Workspaces.FindAsync(workspaceId);
             if (workspace == null)
@@ -311,13 +383,11 @@ namespace CollabSpace.Repositories
             }
 
             // Permission Check:
-            // Sender must be:
-            // 1. A Global Admin (can invite anyone to ANY workspace), OR
-            // 2. The WorkspaceManager / Owner of this specific workspace
+            // Sender must be a Global Admin OR the active Workspace Manager of this workspace
             var senderRole = await GetMemberRoleAsync(workspaceId, senderUserId);
-            var isManagerOrOwner = senderRole == "WorkspaceManager" || workspace.OwnerId == senderUserId;
+            var canManageWorkspace = IsOwnerOrManagerRole(senderRole);
 
-            if (!isGlobalAdmin && !isManagerOrOwner)
+            if (!isGlobalAdmin && !canManageWorkspace)
             {
                 return (false, "You do not have permission to invite members to this workspace.");
             }
@@ -406,6 +476,206 @@ namespace CollabSpace.Repositories
 
             await _context.SaveChangesAsync();
             return (true, accept ? "Invitation accepted!" : "Invitation declined.");
+        }
+
+        public async Task<(bool Succeeded, string Message)> RequestOwnershipTransferAsync(
+    int workspaceId,
+    string currentUserId,
+    string targetUserId,
+    string transferMode)
+        {
+            var workspace = await _context.Workspaces
+                .Include(w => w.Members)
+                    .ThenInclude(m => m.User)
+                .FirstOrDefaultAsync(w => w.Id == workspaceId);
+
+            if (workspace == null)
+                return (false, "Workspace not found.");
+
+            var currentManager = workspace.Members
+                .FirstOrDefault(m => m.UserId == currentUserId && IsOwnerOrManagerRole(m.WorkspaceRole));
+
+            if (currentManager == null)
+                return (false, "Only a current Workspace Manager or Shared owner can transfer ownership.");
+
+            if (currentUserId == targetUserId)
+                return (false, "Please select a different teammate.");
+
+            var targetMember = workspace.Members.FirstOrDefault(m => m.UserId == targetUserId);
+            if (targetMember == null)
+                return (false, "Selected user is not a member of this workspace.");
+
+            var hasPending = await _context.WorkspaceOwnershipRequests
+                .AnyAsync(r => r.WorkspaceId == workspaceId && r.Status == "Pending");
+
+            if (hasPending)
+                return (false, "There is already a pending ownership transfer request for this workspace.");
+
+            var normalizedMode = transferMode == "Continue" ? "Continue" : "Remove";
+
+            var request = new WorkspaceOwnershipRequest
+            {
+                WorkspaceId = workspaceId,
+                FromUserId = currentUserId,
+                ToUserId = targetUserId,
+                TransferMode = normalizedMode,
+                Status = "Pending",
+                RequestedAt = DateTime.UtcNow
+            };
+
+            _context.WorkspaceOwnershipRequests.Add(request);
+            await _context.SaveChangesAsync();
+
+            var targetName = !string.IsNullOrWhiteSpace(targetMember.User?.Name)
+                ? targetMember.User.Name
+                : (targetMember.User?.Email ?? "the selected user");
+
+            var modeLabel = normalizedMode == "Continue" ? "Shared ownership (Continue)" : "Full ownership transfer (Remove)";
+            return (true, $"{modeLabel} request sent to {targetName}. Changes will apply once they accept.");
+        }
+
+        public async Task<IEnumerable<WorkspaceOwnershipRequestDto>> GetPendingOwnershipRequestsForUserAsync(string userId)
+        {
+            var items = await _context.WorkspaceOwnershipRequests
+                .AsNoTracking()
+                .Include(r => r.Workspace)
+                .Include(r => r.FromUser)
+                .Include(r => r.ToUser)
+                .Where(r => r.ToUserId == userId && r.Status == "Pending")
+                .OrderByDescending(r => r.RequestedAt)
+                .ToListAsync();
+
+            return items.Select(r => new WorkspaceOwnershipRequestDto
+            {
+                Id = r.Id,
+                WorkspaceId = r.WorkspaceId,
+                WorkspaceName = r.Workspace?.Name ?? "Workspace",
+                FromUserId = r.FromUserId,
+                FromUserName = !string.IsNullOrWhiteSpace(r.FromUser?.Name) ? r.FromUser.Name : (r.FromUser?.Email ?? "Owner"),
+                ToUserId = r.ToUserId,
+                ToUserName = !string.IsNullOrWhiteSpace(r.ToUser?.Name) ? r.ToUser.Name : (r.ToUser?.Email ?? "User"),
+                TransferMode = r.TransferMode,
+                Status = r.Status,
+                RequestedAt = r.RequestedAt
+            });
+        }
+
+        public async Task<IEnumerable<WorkspaceOwnershipRequestDto>> GetUnreadOwnershipNoticesForSenderAsync(string userId)
+        {
+            var items = await _context.WorkspaceOwnershipRequests
+                .AsNoTracking()
+                .Include(r => r.Workspace)
+                .Where(r => r.FromUserId == userId && r.Status == "Rejected" && !r.IsNoticeDismissed && r.SenderNotice != null)
+                .OrderByDescending(r => r.RespondedAt)
+                .ToListAsync();
+
+            return items.Select(r => new WorkspaceOwnershipRequestDto
+            {
+                Id = r.Id,
+                WorkspaceId = r.WorkspaceId,
+                WorkspaceName = r.Workspace?.Name ?? "Workspace",
+                SenderNotice = r.SenderNotice,
+                Status = r.Status,
+                TransferMode = r.TransferMode
+            });
+        }
+
+        public async Task DismissOwnershipNoticeAsync(int requestId, string userId)
+        {
+            var req = await _context.WorkspaceOwnershipRequests
+                .FirstOrDefaultAsync(r => r.Id == requestId && r.FromUserId == userId);
+
+            if (req != null)
+            {
+                req.IsNoticeDismissed = true;
+                await _context.SaveChangesAsync();
+            }
+        }
+
+        public async Task<(bool Succeeded, string Message, string AuditMessage)> RespondToOwnershipRequestAsync(
+            int requestId,
+            string respondingUserId,
+            bool accept)
+        {
+            var req = await _context.WorkspaceOwnershipRequests
+                .Include(r => r.Workspace)
+                    .ThenInclude(w => w.Members)
+                        .ThenInclude(m => m.User)
+                .Include(r => r.FromUser)
+                .Include(r => r.ToUser)
+                .FirstOrDefaultAsync(r => r.Id == requestId && r.ToUserId == respondingUserId && r.Status == "Pending");
+
+            if (req == null)
+                return (false, "Ownership request not found or already processed.", string.Empty);
+
+            var fromMember = req.Workspace.Members.FirstOrDefault(m => m.UserId == req.FromUserId);
+            var toMember = req.Workspace.Members.FirstOrDefault(m => m.UserId == req.ToUserId);
+
+            var fromName = !string.IsNullOrWhiteSpace(req.FromUser?.Name) ? req.FromUser.Name : (req.FromUser?.Email ?? "Owner");
+            var toName = !string.IsNullOrWhiteSpace(req.ToUser?.Name) ? req.ToUser.Name : (req.ToUser?.Email ?? "User");
+
+            var creatorUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == req.Workspace.OwnerId);
+            var creatorName = !string.IsNullOrWhiteSpace(creatorUser?.Name) ? creatorUser.Name : (creatorUser?.Email ?? "Unknown");
+
+            req.RespondedAt = DateTime.UtcNow;
+
+            if (accept)
+            {
+                req.Status = "Accepted";
+
+                if (req.TransferMode == "Continue")
+                {
+                    // Scenario 2: Both current owner and selected owner become "Shared owner"
+                    if (fromMember != null) fromMember.WorkspaceRole = "Shared owner";
+                    if (toMember != null) toMember.WorkspaceRole = "Shared owner";
+
+                    await _context.SaveChangesAsync();
+
+                    var audit = $"{req.Workspace.Name} created by {creatorName} added {toName} as Shared owner alongside {fromName}";
+                    return (true, $"You are now a Shared owner of '{req.Workspace.Name}'.", audit);
+                }
+                else
+                {
+                    // Scenario 1 ("Remove"): Selected user becomes Workspace Manager, previous owner becomes Member
+                    if (fromMember != null) fromMember.WorkspaceRole = "Member";
+                    if (toMember != null) toMember.WorkspaceRole = "Workspace Manager";
+
+                    await _context.SaveChangesAsync();
+
+                    var audit = $"{req.Workspace.Name} created by {creatorName} was transferred ownership from {fromName} to {toName}";
+                    return (true, $"You are now the Workspace Manager of '{req.Workspace.Name}'.", audit);
+                }
+            }
+            else
+            {
+                // Scenarios 3 & 4: Selected user rejected ownership
+                req.Status = "Rejected";
+                req.IsNoticeDismissed = false;
+
+                if (req.TransferMode == "Continue")
+                {
+                    // Scenario 4: Keep single owner role (not Shared owner) and send exact message
+                    if (fromMember != null && NormalizeWorkspaceRole(fromMember.WorkspaceRole) != "Shared owner")
+                    {
+                        fromMember.WorkspaceRole = "Workspace Manager";
+                    }
+                    req.SenderNotice = $"{toName} has rejected the ownership request, hence only you are the owner.";
+                }
+                else
+                {
+                    // Scenario 3: Keep original owner as Workspace Manager and send exact message
+                    if (fromMember != null && !IsOwnerOrManagerRole(fromMember.WorkspaceRole))
+                    {
+                        fromMember.WorkspaceRole = "Workspace Manager";
+                    }
+                    req.SenderNotice = $"{toName} has rejected the ownership request, hence you are still the owner.";
+                }
+
+                await _context.SaveChangesAsync();
+
+                var audit = $"{toName} rejected the ownership transfer request ({req.TransferMode}) for {req.Workspace.Name} from {fromName}";
+                return (true, "Ownership request rejected.", audit);
+            }
         }
     }
 }

@@ -1,0 +1,96 @@
+﻿@page "/user-workspace"
+@attribute [Authorize]
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavManager
+
+<PageTitle>CollabSpace - User Workspace</PageTitle>
+
+<style>
+    .uw-row {
+        background-color: rgba(164, 122, 214, 0.26);
+        border: 1px solid rgba(215, 185, 250, 0.42);
+        border-radius: 12px;
+        padding: 1.4rem 1.75rem;
+        color: #ffffff;
+        cursor: pointer;
+        transition: background-color 0.2s ease, transform 0.15s ease, border-color 0.2s ease;
+    }
+
+        .uw-row:hover {
+            background-color: rgba(190, 152, 238, 0.42);
+            border-color: rgba(240, 225, 255, 0.8);
+            transform: translateY(-2px);
+        }
+</style>
+
+<div class="container py-4">
+    <div class="mb-4">
+        <h2 class="fw-bold mb-1">
+            User Workspace —
+            <button type="button"
+                    class="btn btn-link p-0 fs-2 fw-bold text-decoration-underline"
+                    style="color: #fde047 !important; vertical-align: baseline;"
+                    title="View GitHub repositories and code files"
+                    @onclick='() => NavManager.NavigateTo("/user-workspace/github")'>
+                @displayName
+            </button>
+        </h2>
+        <p class="text-muted mb-0">Select a section below to manage your collaborators, uploaded files, or GitHub repositories.</p>
+    </div>
+
+    <div class="d-flex flex-column gap-3">
+        <!-- Row 1: Collaborating Users -->
+        <div class="uw-row d-flex justify-content-between align-items-center"
+             @onclick='() => NavManager.NavigateTo("/user-workspace/collaborators")'>
+            <div class="d-flex align-items-center gap-3">
+                <i class="bi bi-people-fill fs-3"></i>
+                <div>
+                    <div class="fs-5 fw-bold">Collaborating Users</div>
+                    <small class="text-muted">View teammates invited to collaborate in your workspace.</small>
+                </div>
+            </div>
+            <i class="bi bi-chevron-right fs-4"></i>
+        </div>
+
+        <!-- Row 2: Files and Folders -->
+        <div class="uw-row d-flex justify-content-between align-items-center"
+             @onclick='() => NavManager.NavigateTo("/user-workspace/files")'>
+            <div class="d-flex align-items-center gap-3">
+                <i class="bi bi-folder-fill fs-3"></i>
+                <div>
+                    <div class="fs-5 fw-bold">Files and Folders</div>
+                    <small class="text-muted">Upload and browse files, folders, and pictures in your workspace.</small>
+                </div>
+            </div>
+            <i class="bi bi-chevron-right fs-4"></i>
+        </div>
+
+        <!-- Row 3: GitHub -->
+        <div class="uw-row d-flex justify-content-between align-items-center"
+             @onclick='() => NavManager.NavigateTo("/user-workspace/github")'>
+            <div class="d-flex align-items-center gap-3">
+                <i class="bi bi-github fs-3"></i>
+                <div>
+                    <div class="fs-5 fw-bold">GitHub</div>
+                    <small class="text-muted">Browse repositories, branches, and source files directly.</small>
+                </div>
+            </div>
+            <i class="bi bi-chevron-right fs-4"></i>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string displayName = "User";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        displayName = user.FindFirst("DisplayName")?.Value
+                      ?? user.Identity?.Name
+                      ?? "User";
+    }
+}
